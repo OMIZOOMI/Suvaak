@@ -1,6 +1,6 @@
-# Chalao
+# Suvaak
 
-Chalao is a mobile-first demo workspace for home kitchens. It stores confirmed changes and Undo history in this browser, separately from your profile, language, theme and voice preferences. Today and Tomorrow follow Asia/Kolkata.
+Suvaak is a mobile-first demo workspace for home kitchens. It stores confirmed changes and Undo history in this browser, separately from your profile, language, theme and voice preferences. Today and Tomorrow follow Asia/Kolkata.
 
 ## Project layout
 
@@ -20,7 +20,7 @@ Run from the repository root with Node 22 or later:
 
 The build also refreshes the standalone demo at `app/index.html`.
 
-Open http://localhost:4173. Tap Speak to Chalao in a browser with speech recognition enabled, or open Type instead. The language selector changes both the UI and recognition language. Hinglish and Hindi use hi-IN recognition. English uses en-IN. Accent recognition and spoken replies depend on the browser's speech service, permissions and installed voices.
+Open http://localhost:4173. Tap Speak to Suvaak in a browser with speech recognition enabled, or open Type instead. The language selector changes both the UI and recognition language. Hinglish and Hindi use hi-IN recognition. English uses en-IN. Accent recognition and spoken replies depend on the browser's speech service, permissions and installed voices.
 
 To enable the Coarena interpreter, copy .env.example to .env and set COARENA_API_KEY. COARENA_MODEL is optional. Without it, the server selects a model from the authenticated catalog. The prototype also has a local interpreter so the seeded demos and editable fields work if the model API is unavailable. Only the server uses the API key. Profile & Settings shows whether the server has a key configured, not whether the live service has been verified.
 

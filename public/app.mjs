@@ -1,5 +1,5 @@
 import {batches,money,today,addDays,pretty,person,counters,bill,plans,revision,apply,initialize,transact,readState,validDate,seed} from './model.mjs';
-import {locales,parseLocal,interpret} from './parse.mjs';
+import {locales,parseLocal,canUseLocal,interpret} from './parse.mjs';
 
 const icons={
   settings:'<path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z"/><path d="M10 2h4l.6 2.8 2 .8 2.4-1.5 2.9 2.9-1.5 2.4.8 2L24 12l-2.8.6-.8 2 1.5 2.4-2.9 2.9-2.4-1.5-2 .8L14 22h-4l-.6-2.8-2-.8L5 19.9 2.1 17l1.5-2.4-.8-2L0 12l2.8-.6.8-2L2.1 7 5 4.1l2.4 1.5 2-.8z" transform="translate(1 1) scale(.92)"/>',
@@ -31,7 +31,7 @@ const icon=k=>'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke
 document.querySelectorAll('[data-icon]').forEach(node=>node.innerHTML=icon(node.dataset.icon));
 const $=sel=>document.querySelector(sel);
 const logoSource=$('link[rel="icon"]').href;
-document.querySelectorAll('[data-chalao-logo]').forEach(logo=>{logo.src=logoSource;});
+document.querySelectorAll('[data-suvaak-logo]').forEach(logo=>{logo.src=logoSource;});
 const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const initials=name=>name.split(/\s+/).slice(0,2).map(word=>word[0]).join('').toUpperCase();
 const sum=rows=>rows.reduce((n,row)=>n+row.qty,0);
@@ -47,7 +47,7 @@ const copy={
   'Appearance':['Appearance','दिखावट'],'Light':['Light','हल्का'],'Dark':['Dark','गहरा'],
   'Choose a comfortable screen appearance.':['Aankhon ke liye comfortable theme chunein.','आँखों को आराम देने वाली थीम चुनें।'],
   'Voice & Kitchen Preferences':['Voice aur kitchen ki settings','आवाज़ और रसोई की पसंद'],
-  'Read responses aloud':['Jawab bolkar sunayein','जवाब बोलकर सुनाएँ'],'Hear Chalao’s replies when speech playback is supported.':['Browser support kare to Chalao jawab bolkar sunayega.','ब्राउज़र में सुविधा होने पर चलाओ जवाब बोलकर सुनाएगा।'],
+  'Read responses aloud':['Jawab bolkar sunayein','जवाब बोलकर सुनाएँ'],'Hear Suvaak’s replies when speech playback is supported.':['Browser support kare to Suvaak jawab bolkar sunayega.','ब्राउज़र में सुविधा होने पर सुवाक् जवाब बोलकर सुनाएगा।'],
   'On':['On','चालू'],'Off':['Off','बंद'],'Speech playback is unavailable in this browser.':['Is browser mein voice feedback available nahi hai.','इस ब्राउज़र में आवाज़ सुनाने की सुविधा उपलब्ध नहीं है।'],
   'Readiness':['Readiness','तैयारी की स्थिति'],'Microphone':['Microphone','माइक्रोफ़ोन'],'Coarena':['Coarena','Coarena'],
   'Checking…':['Check ho raha hai…','जांच हो रही है…'],'Check status':['Check status','स्थिति जांचें'],
@@ -57,7 +57,7 @@ const copy={
   'Permission granted':['Permission mil gayi','अनुमति मिल गई'],'Browser permission is granted; live recognition is not tested.':['Browser permission mil gayi; live recognition test nahi hua.','ब्राउज़र की अनुमति मिल गई; आवाज़ पहचानने की जांच नहीं हुई।'],
   'Browser supported':['Browser supported','ब्राउज़र समर्थित'],'Permission and live recognition are not verified until you speak.':['Bolne ke baad hi mic permission aur recognition check honge.','बोलने पर ही अनुमति और आवाज़ पहचानने की जांच होगी।'],
   'Configured':['Configured','कॉन्फ़िगर है'],'The server has an API key. The live connection has not been verified.':['Server mein API key hai. Live connection test nahi hua.','सर्वर में API कुंजी है। लाइव कनेक्शन की जांच नहीं हुई।'],
-  'Local demo mode':['Local demo mode','स्थानीय डेमो मोड'],'No API key is configured. Chalao uses the built-in interpreter.':['API key set nahi hai. Chalao local interpreter use karta hai.','API कुंजी सेट नहीं है। चलाओ स्थानीय इंटरप्रेटर इस्तेमाल करता है।'],
+  'Local demo mode':['Local demo mode','स्थानीय डेमो मोड'],'No API key is configured. Suvaak uses the built-in interpreter.':['API key set nahi hai. Suvaak local interpreter use karta hai.','API कुंजी सेट नहीं है। सुवाक् स्थानीय इंटरप्रेटर इस्तेमाल करता है।'],
   'Standalone demo':['Standalone demo','अलग डेमो'],'The standalone demo cannot check the server configuration.':['Standalone demo server ki settings check nahi kar sakta.','अलग डेमो सर्वर की सेटिंग्स जांच नहीं सकता।'],
   'Status unavailable':['Status unavailable','स्थिति उपलब्ध नहीं'],'Could not check the server. The local interpreter is still available.':['Server check nahi hua. Local interpreter available hai.','सर्वर की जांच नहीं हो सकी। स्थानीय इंटरप्रेटर उपलब्ध है।'],
   'Checking server configuration.':['Server settings check ho rahi hain.','सर्वर की सेटिंग्स जांची जा रही हैं।'],
@@ -93,15 +93,18 @@ const copy={
   'Payment history':['Payment history','भुगतान का हिसाब'],'No payments recorded this month.':['Is mahine payment record nahi hai.','इस महीने कोई भुगतान दर्ज नहीं है।'],
   'Paste a customer message to review. No messages are sent automatically.':['Customer ka message paste karein. Message apne aap nahi bheja jayega.','ग्राहक का संदेश पेस्ट करें। कोई संदेश अपने आप नहीं भेजा जाएगा।'],
 
+  'Suvaak':['Suvaak','सुवाक्'],'Kitchen workspace':['Kitchen workspace','रसोई का कार्यक्षेत्र'],
   'Home':['Home','होम'],'Orders':['Orders','ऑर्डर'],'Customers':['Customers','ग्राहक'],'Payments':['Payments','भुगतान'],
   'Today':['Today','आज'],'Tomorrow':['Tomorrow','कल'],'Language':['Language','भाषा'],'Workspace':['Kitchen','रसोई'],
-  'Skip to workspace':['Skip to kitchen','रसोई पर जाएँ'],'Speak to Chalao':['Speak to Chalao','चलाओ से बोलें'],'Speak a reply':['Bolkar jawab dein','बोलकर जवाब दें'],
+  'Skip to workspace':['Skip to kitchen','रसोई पर जाएँ'],'Speak to Suvaak':['Speak to Suvaak','सुवाक् से बोलें'],'Speak a reply':['Bolkar jawab dein','बोलकर जवाब दें'],
   'Type instead':['Type karein','लिखकर बताएं'],'Your message':['Aapka message','आपका संदेश'],
-  'Tell Chalao what to do…':['Chalao ko batayein…','चलाओ को बताएं…'],'Send message':['Send message','संदेश भेजें'],
-  'Voice command controls':['Chalao se baat karein','चलाओ से बात करें'],
+  'Tell Suvaak what to do…':['Suvaak ko batayein…','सुवाक् को बताएं…'],'Send message':['Send message','संदेश भेजें'],
+  'Voice command controls':['Suvaak se baat karein','सुवाक् से बात करें'],
   'Meals to prepare':['Meals to prepare','टिफिन बनाने हैं'],'Lunch':['Lunch','दोपहर का खाना'],'Dinner':['Dinner','रात का खाना'],
   'meal':['meal','टिफिन'],'meals':['meals','टिफिन'],'{0} order needs your attention':['{0} order needs your attention','{0} ऑर्डर पर ध्यान दें'],
   '{0} orders need your attention':['{0} orders need your attention','{0} ऑर्डर पर ध्यान दें'],
+  '{0} order waiting for a reply':['{0} order ko customer ke jawab ka intezaar','{0} ऑर्डर पर ग्राहक के जवाब का इंतज़ार है'],
+  '{0} orders waiting for a reply':['{0} orders ko customer ke jawab ka intezaar','{0} ऑर्डर पर ग्राहक के जवाब का इंतज़ार है'],
   'Review orders':['Review orders','ऑर्डर देखें'],'All caught up':['Sab ho gaya','सब ठीक है'],
   'No new orders to review':['Koi naya order nahi hai','कोई नया ऑर्डर नहीं है'],
   'Date':['Date','तारीख'],'View date':['Date dekhein','तारीख देखें'],'Daily schedule':['Daily schedule','दिन की तैयारी'],
@@ -145,6 +148,7 @@ const copy={
   'Which Sharma ji?':['Kaunse Sharma ji?','कौन से शर्मा जी?'],'Which daily tiffin customer?':['Kaunse daily tiffin customer ke liye?','किस रोज़ के टिफिन वाले ग्राहक के लिए?'],
   'Choose a customer':['Choose a customer','ग्राहक चुनें'],'Delivery date':['Delivery date','पहुँचाने की तारीख'],
   'Which day?':['Kaunsi date?','किस दिन?'],'Choose a meal':['Choose a meal','खाना चुनें'],'Lunch or dinner?':['Lunch ya dinner?','दोपहर या रात का खाना?'],
+  'Which date: {0} or {1}?':['Kaunsi date: {0} ya {1}?','कौन सी तारीख: {0} या {1}?'],
   'Check the quantity':['Check the quantity','संख्या बताएं'],'How many tiffins?':['Kitne tiffin?','कितने टिफिन?'],
   'How many tiffins should change?':['Kitne tiffin badlein?','कितने टिफिन बदलें?'],'How often?':['How often?','कब तक?'],
   'One day or every day until month-end?':['Sirf ek din, ya mahine ke aakhir tak roz?','सिर्फ एक दिन या महीने के अंत तक रोज़?'],
@@ -152,13 +156,18 @@ const copy={
   'Delivery and cooking details':['Delivery aur cooking details','खाना और पहुँचाने की जानकारी'],'Date / batch':['Date / time','तारीख / समय'],'Cooking':['Cooking','बनाने हैं'],'Free':['Free','जगह'],
   '{0} estimated bill':['{0} estimated bill','{0} अनुमानित बिल'],'{0} to {1}':['{0} se {1}','{0} से {1}'],
   'Review daily tiffin change':['Review daily tiffin change','रोज़ के टिफिन में बदलाव देखें'],
+  'Estimated bill change':['Estimated bill change','अनुमानित बिल में बदलाव'],
+  'Cooking and deliveries will update for {0} day.':['{0} din ki cooking aur delivery update hogi.','{0} दिन की तैयारी और डिलीवरी बदलेंगी।'],
+  'Cooking and deliveries will update for {0} days.':['{0} din ki cooking aur deliveries update hongi.','{0} दिनों की तैयारी और डिलीवरी बदलेंगी।'],
+  'Bill change now':['Bill change abhi','अभी बिल में बदलाव'],
+  'After customer confirms':['Customer confirm kare tab','ग्राहक के पक्का करने पर'],
   '{0}, {1}\n{2}: {3} tiffins\nEstimated bill {4} less.':['{0}, {1}\n{2}: {3} tiffin\nEstimated bill {4} kam.','{0}, {1}\n{2}: {3} टिफिन\nअनुमानित बिल {4} कम।'],
   '{0}, {1}\n{2}: {3} tiffins\nEstimated bill {4} more.':['{0}, {1}\n{2}: {3} tiffin\nEstimated bill {4} zyada.','{0}, {1}\n{2}: {3} टिफिन\nअनुमानित बिल {4} ज़्यादा।'],
   'Review the change':['Review the change','बदलाव देखें'],'No space for this order':['Jagah nahi hai','इस ऑर्डर के लिए जगह नहीं है'],
   'Try a different date or meal.':['Dusri date ya meal chunein.','दूसरी तारीख या खाना चुनें।'],'Check lunch instead':['Lunch check karein','दोपहर का खाना देखें'],
   'Can you take this order?':['Order le sakte hain?','क्या यह ऑर्डर ले सकते हैं?'],
-  '20 meals are possible: 12 at 12:30 PM and 8 at 1:30 PM. Which option?':['20 ho sakte hain: 12 early aur 8 later mein. Kaunsa option?','20 टिफिन बन सकते हैं: 12 दोपहर 12:30 और 8 दोपहर 1:30 बजे। कौन सा विकल्प?'],
-  'Up to {0} meals are available. Which option?':['{0} meals tak ho sakte hain. Kaunsa option?','{0} टिफिन तक बन सकते हैं। कौन सा विकल्प?'],
+  'Up to {0} meals are available: {1}. Which option?':['{0} tiffin tak ho sakte hain: {1}. Kaunsa option?','{0} टिफिन तक बन सकते हैं: {1}। कौन सा विकल्प?'],
+  ' and ':[' aur ',' और '],
   '{0} meals only':['{0} meals only','सिर्फ {0} टिफिन'],'All {0} meals':['All {0} meals','सभी {0} टिफिन'],
   'Partial plan':['Partial plan','कुछ टिफिन'],'Full split':['Full split','दो समय में पूरे टिफिन'],'Full plan':['Full plan','पूरे टिफिन'],
   '{0} meals at {1}':['{0} meals at {1}','{0} टिफिन {1} बजे'],'Enter the customer name.':['Customer ka naam batayein.','ग्राहक का नाम बताएं।'],
@@ -266,6 +275,8 @@ function render() {
   const tab=currentTab(), date=selectedDate(), dayView=active==='today'||active==='tomorrow';
   $('#main-content').dataset.tab=tab;
   document.documentElement?.setAttribute('lang',language()==='Hindi'?'hi':language()==='Hinglish'?'hi-Latn':'en');
+  document.title=t('Suvaak')+' · '+t('Kitchen workspace');
+  document.querySelectorAll('[data-brand-name]').forEach(node=>{node.textContent=t('Suvaak');});
   for (const el of [$('#nav'),$('#mobile-nav')]) {
     el.setAttribute('aria-label',t('Workspace'));
     el.innerHTML=Object.entries(labels).map(([k,[label,i]])=>'<button type="button" class="nav-btn '+(k===tab?'active':'')+'" data-act="nav" data-arg="'+k+'" '+(k===tab?'aria-current="page"':'')+'><span class="nav-icon">'+icon(i)+'</span>'+t(label)+'</button>').join('');
@@ -275,7 +286,7 @@ function render() {
   $('#settings-open').setAttribute('aria-label',t('Profile & Settings'));
   $('#settings-open').setAttribute('title',t('Profile & Settings'));
   $('.voice').setAttribute('aria-label',t('Voice command controls'));
-  transcript.setAttribute('placeholder',t('Tell Chalao what to do…'));
+  transcript.setAttribute('placeholder',t('Tell Suvaak what to do…'));
   $('.run').setAttribute('aria-label',t('Send message'));
   $('.run').setAttribute('title',t('Send message'));
   const title=active==='settings'?t('Profile & Settings'):active==='home'?t(homeDay==='today'?'Today':'Tomorrow'):dayView?t('Orders'):t(labels[tab][0]);
@@ -299,9 +310,13 @@ function homeView(date){
   const rows=db().records.filter(r=>r.date===date&&r.status==='confirmed');
   const lunch=sum(rows.filter(r=>batches[r.batch].meal==='lunch'));
   const dinner=sum(rows.filter(r=>batches[r.batch].meal==='dinner'));
-  const count=db().records.filter(r=>r.date===date&&r.status==='decision').length;
+  const orders=db().records.filter(r=>r.date===date);
+  const count=orders.filter(r=>r.status==='decision').length;
+  const waiting=new Set(orders.filter(r=>r.status==='reserved').map(r=>r.group)).size;
+  const waitingLabel=t(waiting===1?'{0} order waiting for a reply':'{0} orders waiting for a reply',waiting);
+  const attention=count?t(count===1?'{0} order needs your attention':'{0} orders need your attention',count):waitingLabel;
   return '<section class="home-meals" aria-label="'+t('Meals to prepare')+'"><span class="home-meal-icon">'+icon('box')+'</span><div class="home-total"><strong>'+ (lunch+dinner) +'</strong><h2>'+t('Meals to prepare')+'</h2></div><div class="meal-split"><div>'+icon('sun')+'<span>'+t('Lunch')+'</span><strong>'+lunch+'</strong></div><div>'+icon('moon')+'<span>'+t('Dinner')+'</span><strong>'+dinner+'</strong></div></div></section>'+
-    (count?'<button type="button" class="attention-card" data-act="review-orders"><span class="attention-icon">'+icon('clock')+'</span><span><strong>'+t(count===1?'{0} order needs your attention':'{0} orders need your attention',count)+'</strong><span>'+t('Review orders')+'</span></span>'+icon('arrow')+'</button>':'<div class="attention-card all-caught-up"><span class="attention-icon">'+icon('check')+'</span><span><strong>'+t('All caught up')+'</strong><span>'+t('No new orders to review')+'</span></span></div>');
+    (count||waiting?'<button type="button" class="attention-card" data-act="review-orders"><span class="attention-icon">'+icon('clock')+'</span><span><strong>'+attention+'</strong><span>'+(count&&waiting?waitingLabel:t('Review orders'))+'</span></span>'+icon('arrow')+'</button>':'<div class="attention-card all-caught-up"><span class="attention-icon">'+icon('check')+'</span><span><strong>'+t('All caught up')+'</strong><span>'+t('No new orders to review')+'</span></span></div>');
 }
 function dashboard(date) {
   const rows=db().records.filter(r=>r.date===date);
@@ -416,7 +431,7 @@ function readinessView(){
   const aiStatus={
     checking:['neutral','Checking…','Checking server configuration.'],
     configured:['good','Configured','The server has an API key. The live connection has not been verified.'],
-    local:['neutral','Local demo mode','No API key is configured. Chalao uses the built-in interpreter.'],
+    local:['neutral','Local demo mode','No API key is configured. Suvaak uses the built-in interpreter.'],
     standalone:['neutral','Standalone demo','The standalone demo cannot check the server configuration.'],
     unknown:['warn','Status unavailable','Could not check the server. The local interpreter is still available.']
   }[coarenaStatus];
@@ -460,7 +475,7 @@ function settingsView(){
     '<details id="profile-details" class="settings-card settings-profile" '+(profileExpanded?'open':'')+'><summary><h2 class="profile-card-title">'+t('Kitchen Profile')+'<span class="fine">'+t('Edit profile')+'</span></h2></summary><div class="profile-form-body">'+profileForm+'</div></details>'+
     '<section class="settings-card"><h2>'+t('Appearance')+'</h2><p class="fine">'+t('Choose a comfortable screen appearance.')+'</p>'+themeChoice+'</section>'+
     '<section class="settings-card"><h2>'+t('Language')+'</h2><label class="field"><span>'+t('Language')+'</span><select id="profile-language">'+languageOptions+'</select></label></section>'+
-    '<section class="settings-card"><h2>'+t('Voice & Kitchen Preferences')+'</h2><div class="preference-row"><div><strong id="readback-label">'+t('Read responses aloud')+'</strong><p class="fine" id="readback-description">'+t('Hear Chalao’s replies when speech playback is supported.')+'</p></div><button type="button" class="readback-switch" role="switch" aria-checked="'+preferences.voiceFeedback+'" aria-labelledby="readback-label" aria-describedby="readback-description" data-act="toggle-readback"><span class="switch-track"><span></span></span><span>'+t(preferences.voiceFeedback?'On':'Off')+'</span></button></div>'+
+    '<section class="settings-card"><h2>'+t('Voice & Kitchen Preferences')+'</h2><div class="preference-row"><div><strong id="readback-label">'+t('Read responses aloud')+'</strong><p class="fine" id="readback-description">'+t('Hear Suvaak’s replies when speech playback is supported.')+'</p></div><button type="button" class="readback-switch" role="switch" aria-checked="'+preferences.voiceFeedback+'" aria-labelledby="readback-label" aria-describedby="readback-description" data-act="toggle-readback"><span class="switch-track"><span></span></span><span>'+t(preferences.voiceFeedback?'On':'Off')+'</span></button></div>'+
     (!synth||!window.SpeechSynthesisUtterance?'<p class="fine readback-note">'+t('Speech playback is unavailable in this browser.')+'</p>':'')+
     '<div class="settings-status-title"><h3>'+t('Readiness')+'</h3>'+button('Check status','check-readiness','outline')+'</div><div id="settings-readiness" aria-live="polite">'+readinessView()+'</div></section>'+
     '<section class="settings-card"><h2>'+t('Demo & Safety')+'</h2><details class="panel-disclosure undo-disclosure"><summary><span>'+icon('undo')+t('Undo history')+'</span><span class="fine">'+t('{0} saved changes',state.history.length)+'</span></summary><div class="disclosure-body">'+historyView()+'</div></details><div class="reset-zone">'+reset+'</div></section></div>';
@@ -487,8 +502,8 @@ async function resetDemo(){
     resetPending=false;render();$('#settings-notice')?.scrollIntoView({block:'nearest'});$('#settings-notice')?.focus({preventScroll:true});
   }
 }
-function announce(title,text,{speak=true,error=false,choices=[],summary='',controls=true,field='',saved=false,notice=false,note=''}={}) {
-  dialogue={title,text,error,choices,summary,controls,field,saved,notice,note};
+function announce(title,text,{speak=true,error=false,choices=[],summary='',controls=true,field='',saved=false,notice=false,note='',preview='',customerPrompt=false}={}) {
+  dialogue={title,text,error,choices,summary,controls,field,saved,notice,note,preview,customerPrompt};
   lastReply=resolve(text);
   renderAssistant();
   updateSpeechUI();
@@ -501,7 +516,7 @@ function renderAssistant() {
   if(active==='settings'){main.dataset.flow='idle';$('#assistant').innerHTML='';return;}
   main.dataset.flow=draft||dialogue&&!dialogue.saved&&!dialogue.notice?'active':speechMode==='listening'||speechMode==='busy'?'active':'idle';
   if(!dialogue){$('#assistant').innerHTML='';return;}
-  const {title,text,error,choices,summary,controls,field,saved,notice,note}=dialogue;
+  const {title,text,error,choices,summary,controls,field,saved,notice,note,preview}=dialogue;
   const choiceList=resolve(choices), detail=resolve(summary);
   const ready=!!draft?.ready, editing=draft&&!['decision','status','delivery','payment'].includes(draft.kind)&&!ready;
   const edit= draft&&draft.kind!=='delivery'&&draft.kind!=='decision'&&(ready||editing)&&field!=='all'?button('Edit details','edit-details','outline'):'';
@@ -513,7 +528,8 @@ function renderAssistant() {
       (saved&&state.history.length?button('Undo','undo','outline'):'')+button(icon('close')+'<span class="sr-only">'+t('Close')+'</span>','dismiss','close-banner')+'</div>';
     return;
   }
-  $('#assistant').innerHTML='<div class="assistant-card '+(error?'app-error':'')+(ready?' confirmation-card':'')+'"><h2 tabindex="-1">'+esc(resolve(title))+'</h2><p>'+esc(resolve(text))+'</p>'+
+  $('#assistant').innerHTML='<div class="assistant-card '+(error?'app-error':'')+(ready?' confirmation-card':'')+'"><h2 tabindex="-1">'+esc(resolve(title))+'</h2>'+
+    (ready&&preview?resolve(preview):'<p>'+esc(resolve(text))+'</p>')+
     (note?'<p class="confirmation-note">'+esc(resolve(note))+'</p>':'')+
     (!ready?detail:'')+(choiceList.length?'<div class="button-row">'+choiceList.join('')+'</div>':'')+
     (editing&&field?fields(field):'')+
@@ -550,18 +566,29 @@ function customerChoices(ids) {
     return button('<strong>'+esc(p.name)+'</strong><small>'+esc(p.locality)+(row?' · '+row.qty+' '+t('meals'):'')+'</small>','pick-customer','choice outline',id);
   });
 }
-function ready(title,text,summary,note='') {
+const signedMoney=amount=>(amount<0?'-':amount>0?'+':'')+money(Math.abs(amount));
+const dateQuestion=dates=>dates.length===2?l('Which date: {0} or {1}?',...dates.map(date=>()=>dateLabel(date,true))):l('Which day?');
+function changePreview(customer,locality,date,metrics,detail='') {
+  return '<div class="confirmation-preview"><p><strong>'+esc(customer)+'</strong> · '+esc(locality)+'</p><p>'+esc(date)+'</p><dl>'+
+    metrics.map(([label,value])=>'<div><dt>'+esc(t(label))+'</dt><dd>'+esc(value)+'</dd></div>').join('')+'</dl>'+
+    (detail?'<p>'+esc(detail)+'</p>':'')+'</div>';
+}
+function ready(title,text,summary,note='',preview='') {
   draft.ready=true;
   draft.expected=state.version;
-  announce(title,text,{summary,note});
+  announce(title,text,{summary,note,preview});
 }
 function refresh(voice=true) {
   if (!draft) return;
   draft.ready=false;
   const show=(title,msg,opts)=>announce(l(title),msg,{speak:voice,...opts});
+  if(!validDate(draft.date)&&draft.dateOptions?.length) {
+    const dates=draft.dateOptions;
+    return show('Delivery date',dateQuestion(dates),{choices:()=>dates.map(date=>button(dateLabel(date,true),'pick-date','choice outline',date)),field:'date'});
+  }
   if (draft.kind==='revision' && !draft.customer) {
     const ids=draft.candidates?.length?draft.candidates:db().customers.filter(p=>p.end).map(p=>p.id);
-    return show('Choose a customer',l(ids.length===2&&ids.every(id=>person(db(),id)?.name.endsWith(' Sharma'))?'Which Sharma ji?':'Which daily tiffin customer?'),ids.length<=4?{choices:()=>customerChoices(ids)}:{field:'customer'});
+    return show('Choose a customer',l(ids.length===2&&ids.every(id=>person(db(),id)?.name.endsWith(' Sharma'))?'Which Sharma ji?':'Which daily tiffin customer?'),{customerPrompt:true,...(ids.length<=4?{choices:()=>customerChoices(ids)}:{field:'customer'})});
   }
   if(!validDate(draft.date)||draft.date<today()) return show('Delivery date',l('Which day?'),{choices:()=>[button('Today','pick-date','choice outline',today()),button('Tomorrow','pick-date','choice outline',addDays(today(),1))],field:'date'});
   if(!draft.meal) return show('Choose a meal',l('Lunch or dinner?'),{choices:()=>[button('Lunch','pick-meal','choice outline','lunch'),button('Dinner','pick-meal','choice outline','dinner')]});
@@ -581,8 +608,12 @@ function refresh(voice=true) {
         const before=counters(beforeDb,r.date,r.batch), updated=counters(after,r.date,r.batch);
         return '<tr><td>'+dateLabel(r.date)+' · '+batches[r.batch].time+'</td><td>'+before.confirmed+' → '+updated.confirmed+'</td><td>'+before.free+' → '+updated.free+'</td></tr>';
       }).join('')+'</tbody></table></div>'+forecast.map(([m,prev,next])=>'<p class="notice"><strong>'+t('{0} estimated bill',m)+'</strong> '+money(prev.charges)+' → '+money(next.charges)+' · '+t('Balance')+' '+money(prev.balance)+' → '+money(next.balance)+'</p>').join('')+'</div>';
-      const quantities=()=>[...new Set(rows.map(r=>t('{0} to {1}',r.qty,r.qty+qtyDelta)))].join(', ');
-      return ready(l('Review daily tiffin change'),l(amount<0?'{0}, {1}\n{2}: {3} tiffins\nEstimated bill {4} less.':'{0}, {1}\n{2}: {3} tiffins\nEstimated bill {4} more.',p.name,p.locality,dates,quantities,money(Math.abs(amount))),summary);
+      const quantities=(format)=>[...new Set(rows.map(r=>format(r.qty,r.qty+qtyDelta)))].join(', ');
+      const preview=()=>changePreview(p.name,p.locality,dates(),[
+        ['Daily tiffins',quantities((before,after)=>before+' → '+after)],['Estimated bill change',signedMoney(amount)]
+      ],t(rows.length===1?'Cooking and deliveries will update for {0} day.':'Cooking and deliveries will update for {0} days.',rows.length));
+      const readback=l(amount<0?'{0}, {1}\n{2}: {3} tiffins\nEstimated bill {4} less.':'{0}, {1}\n{2}: {3} tiffins\nEstimated bill {4} more.',p.name,p.locality,dates,()=>quantities((before,after)=>t('{0} to {1}',before,after)),money(Math.abs(amount)));
+      return ready(l('Review daily tiffin change'),readback,summary,'',preview);
     } catch(e){return show('Review the change',e.message,{error:true});}
   }
   if(!draft.plan) {
@@ -598,8 +629,7 @@ function refresh(voice=true) {
       draft.plan=preferred;
     } else {
       const max=options.at(-1);
-      const exact=draft.qty===20&&options.length===2&&max[0].batch==='early'&&max[1].batch==='late'&&max[0].qty===12&&max[1].qty===8;
-      const spoken=exact?l('20 meals are possible: 12 at 12:30 PM and 8 at 1:30 PM. Which option?'):l('Up to {0} meals are available. Which option?',sum(max));
+      const spoken=l('Up to {0} meals are available: {1}. Which option?',sum(max),()=>max.map(slot=>t('{0} meals at {1}',slot.qty,batches[slot.batch].time)).join(t(' and ')));
       const choices=()=>options.map((plan,i)=>{
         const kind=sum(plan)<draft.qty?'Partial plan':plan.length>1?'Full split':'Full plan';
         const label=t(sum(plan)<draft.qty?'{0} meals only':'All {0} meals',sum(plan));
@@ -608,7 +638,7 @@ function refresh(voice=true) {
       return show('Can you take this order?',spoken,{choices});
     }
   }
-  if(!draft.customer)return show('Choose a customer',l('Which customer?'),draft.candidates?.length&&draft.candidates.length<=4?{choices:()=>customerChoices(draft.candidates)}:{field:'customer'});
+  if(!draft.customer)return show('Choose a customer',l('Which customer?'),{customerPrompt:true,...(draft.candidates?.length&&draft.candidates.length<=4?{choices:()=>customerChoices(draft.candidates)}:{field:'customer'})});
   if(draft.customer==='new'&&!draft.newName?.trim())return show('Customer name',l('Enter the customer name.'),{field:'newName'});
   const customer=draft.customer==='new'?draft.newName:person(db(),draft.customer)?.name;
   if(!customer)return show('Choose a customer',l('Select a saved customer or enter a new name.'),{field:'customer'});
@@ -617,9 +647,13 @@ function refresh(voice=true) {
   const message='Namaste '+customer+'! '+pretty(draft.date)+' ke liye '+windows+' available hain. Total '+money(price)+'. Kya aap ye order confirm karenge?';
   if(draft.generatedMessage!==message){draft.message=message;draft.generatedMessage=message;}
   const reviewedDate=draft.date, reviewedPlan=draft.plan;
-  return ready(l('Review order'),l('{0} · {1}\n{2}\nOrder total {3}.',customer,()=>dateLabel(reviewedDate),()=>reviewedPlan.map(s=>t('{0} meals at {1}',s.qty,batches[s.batch].time)).join(' · '),money(price)),
+  const orderSlots=()=>reviewedPlan.map(s=>t('{0} meals at {1}',s.qty,batches[s.batch].time)).join(' · ');
+  const preview=()=>changePreview(customer,person(db(),draft.customer)?.locality||t('One-off'),dateLabel(reviewedDate,true),[
+    ['Bill change now',money(0)],['After customer confirms',signedMoney(price)]
+  ],orderSlots());
+  return ready(l('Review order'),l('{0} · {1}\n{2}\nOrder total {3}.',customer,()=>dateLabel(reviewedDate),orderSlots,money(price)),
     ()=>'<label class="field message-field">'+t('Editable WhatsApp draft')+'<textarea id="whatsapp-draft">'+esc(draft.message)+'</textarea></label>',
-    l('Save to hold these meals. No message is sent and the bill stays unchanged until the customer confirms.'));
+    l('Save to hold these meals. No message is sent and the bill stays unchanged until the customer confirms.'),preview);
 }
 let recognition=null, talking=false, speechToken=0;
 const Recognition=window.SpeechRecognition||window.webkitSpeechRecognition;
@@ -631,7 +665,7 @@ function updateSpeechUI(){
   $('#speech-status').dataset.mode=speechMode;
   $('#speech-status').textContent=speechMode==='idle'&&Recognition?'':t(speechMessage);
   mic.setAttribute('aria-pressed',String(speechMode==='listening'));
-  const label=t(speechMode==='listening'?'Listening… Tap to stop':speechMode==='busy'?'Thinking…':speechMode==='speaking'?'Speaking…':draft?'Speak a reply':'Speak to Chalao');
+  const label=t(speechMode==='listening'?'Listening… Tap to stop':speechMode==='busy'?'Thinking…':speechMode==='speaking'?'Speaking…':draft?'Speak a reply':'Speak to Suvaak');
   mic.setAttribute('aria-label',label);
   $('#mic .mic-label').textContent=label;
   $('#main-content').dataset.flow=active==='settings'?'idle':draft||dialogue&&!dialogue.saved&&!dialogue.notice||speechMode==='listening'||speechMode==='busy'?'active':'idle';
@@ -731,6 +765,7 @@ function clearDraft(){
   idle();
 }
 const newDraft=(kind,values={})=>({kind,customer:null,meal:kind==='revision'?'lunch':null,...values});
+const isCommand=kind=>['capacity','revision','order'].includes(kind);
 async function handle(raw,signal={}) {
   if(!raw.trim())return;
   lastInput=raw;
@@ -743,7 +778,7 @@ async function handle(raw,signal={}) {
   if(p.kind==='confirm'){
     if(signal.voice && !questionable && draft?.ready && !pending)await confirm();
     else if(draft?.ready)setSpeech('error',questionable?'Confirmation unclear · repeat or tap Confirm':'Tap Confirm or speak during the confirmation prompt');
-    else announce(l('Nothing to confirm'),l('Review an active draft first.'),{speak:false,error:true});
+    else setSpeech('error','Nothing to confirm');
     return;
   }
   if(draft && ['delivery','payment'].includes(draft.kind))return;
@@ -751,40 +786,45 @@ async function handle(raw,signal={}) {
   if(pending)return;
   if(draft&&!draft.ready&&document.querySelector('[data-field]'))pullFields();
   const prior=draft?.ready;
-  let mayReplace=p.kind==='capacity'||p.kind==='revision'||p.kind==='order';
-  const request=++parseVersion;
-  pending=true;
-  setSpeech('busy','Thinking…');
-  const context={date,customers:db().customers.map(({id,name,locality})=>({id,name,locality})),
-    pending:draft?{kind:draft.kind,date:draft.date,meal:draft.meal,qty:draft.qty,scope:draft.scope}:null};
-  const parsed=await interpret(raw,p,context);
-  if(request!==parseVersion)return;
-  pending=false;
+  let parsed=p;
+  if(!canUseLocal(p,draft)&&globalThis.location?.protocol!=='file:'){
+    const request=++parseVersion;
+    pending=true;
+    setSpeech('busy','Thinking…');
+    const context={date,customers:db().customers.map(({id,name,locality})=>({id,name,locality})),
+      pending:draft?{kind:draft.kind,date:draft.date,meal:draft.meal,qty:draft.qty,scope:draft.scope}:null};
+    parsed=await interpret(raw,p,context);
+    if(request!==parseVersion)return;
+    pending=false;
+  }
   idle();
-  mayReplace=mayReplace||['capacity','revision','order'].includes(parsed.kind);
+  const customerReply=dialogue?.customerPrompt&&!p.kind&&!p.correction&&(parsed.candidates.length>0||p.explicitCustomer);
+  const mayReplace=!customerReply&&isCommand(parsed.kind);
   const isNew=!draft || (mayReplace&&!parsed.correction && (prior||draft.kind!==parsed.kind));
-  if(isNew && !['capacity','revision','order'].includes(parsed.kind)) {
+  if(isNew && !isCommand(parsed.kind)) {
+    if(parsed.dateConflict){announce(l('Delivery date'),dateQuestion(parsed.dateOptions));return;}
     const message=l('Try “Can we make 20 extra lunch meals tomorrow?” or “Reduce Sharma ji’s daily tiffins by two from tomorrow.”');
     announce(l('Check the command'),message,{speak:false,error:true});return;
   }
   if(isNew)draft=newDraft(parsed.kind);
   const d=draft;
   d.ready=false;
-  if(parsed.dateConflict){d.date=null;d.plan=null;d.selected=null;}
+  if(parsed.dateConflict){d.date=null;d.dateOptions=parsed.dateOptions;d.plan=null;d.selected=null;}
   if(parsed.mealConflict){d.meal=null;d.plan=null;d.selected=null;}
   const alternativeQuantity=(signal.alternates||[]).some(s=>{
     const quantity=parseLocal(s,db().customers,date).qty;
     return quantity!==null && p.qty!==null && quantity!==p.qty;
   });
-  if(parsed.unsureQty||((questionable||alternativeQuantity)&&(parsed.qty||isNew))){
+  if(!customerReply&&(parsed.unsureQty||((questionable||alternativeQuantity)&&(parsed.qty||isNew)))){
     d.qty=null;d.plan=null;d.selected=null;
   }
   for(const key of ['date','meal','qty','scope','direction','preferred']){
-    if(key==='qty' && (parsed.unsureQty||questionable||alternativeQuantity))continue;
+    if(key==='qty' && (customerReply||parsed.unsureQty||questionable||alternativeQuantity))continue;
     if(key==='scope' && parsed.select)continue;
     if(parsed.correction && !isNew && ((parsed.meal && key!=='meal')||(!parsed.meal&&parsed.qty&&key!=='qty')))continue;
     if(parsed[key]!==null && parsed[key]!==undefined && parsed[key]!==d[key]){
       d[key]=parsed[key];
+      if(key==='date')d.dateOptions=null;
       if(['date','meal','qty','preferred'].includes(key)){
         d.plan=null;d.selected=null;
         if(key==='meal'&&!parsed.preferred)d.preferred=null;
@@ -1027,7 +1067,7 @@ document.addEventListener('click',async e=>{
   if(act==='review-fields'){pullFields();refresh();return;}
   if(!draft.ready)pullFields();
   if(act==='pick-customer')draft.customer=arg;
-  if(act==='pick-date'){draft.date=arg;draft.plan=null;draft.selected=null;}
+  if(act==='pick-date'){draft.date=arg;draft.dateOptions=null;draft.plan=null;draft.selected=null;}
   if(act==='pick-direction')draft.direction=Number(arg);
   if(act==='scope')draft.scope=arg;
   if(act==='pick-qty')draft.qty=Number(arg);

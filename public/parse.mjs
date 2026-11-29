@@ -11,49 +11,63 @@ const hindi = {
 };
 const quantities = {ek:1,one:1,do:2,two:2,teen:3,tin:3,three:3,char:4,chaar:4,four:4,paanch:5,panch:5,five:5,chhe:6,six:6,saat:7,seven:7,aath:8,eight:8,nine:9,das:10,ten:10,barah:12,twelve:12,chaudah:14,fourteen:14,bees:20,bis:20,twenty:20};
 export const normalize = raw => raw.toLowerCase().replace(/[०-९]/g,c=>String(c.charCodeAt(0)-2406)).replace(/[\u0900-\u097f]+/g,w=>hindi[w]||w).replace(/sharm+a|sarma/g,'sharma').trim();
+const numberedSector = text => text.replace(/\bsector\s+([a-z]+)\b/g,(match,word)=>Object.hasOwn(quantities,word)?'sector '+quantities[word]:match);
 function matches(text, customers) {
   const found = customers.filter(p=>{
     const [first]=p.name.toLowerCase().split(' ');
-    const neighborhood=p.locality.toLowerCase();
+    const neighborhood=numberedSector(normalize(p.locality));
     return text.includes(p.name.toLowerCase()) || new RegExp('\\b'+first.replace(/[^a-z]/g,'')+'\\b').test(text) ||
        (neighborhood!=='one-off customer' && text.includes(neighborhood)) ||
-       (neighborhood==='sector 14' && /sector\s*chaudah/.test(text)) ||
        (neighborhood==='mg road' && /m\.?\s*g\.?\s+road|em gee road/.test(text));
   });
   return found.length ? found.map(p=>p.id) : /\bsharma\b/.test(text)?customers.filter(p=>p.name.endsWith(' Sharma')).map(p=>p.id):[];
 }
 export function parseLocal(raw,customers,date) {
-  const text=normalize(raw);
+  const text=numberedSector(normalize(raw));
   const exactDates = [...new Set((text.match(/\b\d{4}-\d\d-\d\d\b/g)||[]).filter(validDate))];
-  const tomorrow=/\b(kal|tomorrow)\b/.test(text);
   const twoDays=/\b(parson|day after tomorrow)\b/.test(text);
+  const tomorrow=/\b(kal|tomorrow)\b/.test(text.replace(/\bday after tomorrow\b/g,''));
   const sameDay=/\b(aaj|today)\b/.test(text);
-  const dateConflict=exactDates.length>1 || (sameDay && (tomorrow||twoDays)) || (exactDates.length && (sameDay||tomorrow||twoDays));
-  const day=dateConflict?null:exactDates[0] || (twoDays?addDays(date,2):tomorrow?addDays(date,1):sameDay?date:null);
+  const dateOptions=[...new Set([...exactDates,...[sameDay?date:null,tomorrow?addDays(date,1):null,twoDays?addDays(date,2):null].filter(Boolean)])];
+  const dateConflict=dateOptions.length>1;
+  const day=dateConflict?null:dateOptions[0]??null;
   const correction=/\b(nahi|nahin|instead|actually|correction)\b/.test(text);
   const dinner=/\b(dinner|shaam|raat)\b/.test(text);
   const lunch=/\b(lunch|dopahar)\b/.test(text);
   let meal=dinner&&!lunch?'dinner':lunch&&!dinner?'lunch':null;
   if (correction && dinner && lunch) meal=[...text.matchAll(/\b(lunch|dinner)\b/g)].at(-1)?.[0]||null;
   const candidates=matches(text,customers);
-  const numberText=text.replace(/\b\d{4}-\d\d-\d\d\b/g,'').replace(/\bsector\s*\d+\b/g,'').replace(/\b(12:30|1:30|8:00)\s*(pm)?/g,'').replace(/\b(do)\s+(you|we|they|i|it)\b/g,'');
+  const confirmation=/^(?:(?:haan[ ,]+)?confirm\s+(?:karo|kar\s+do)|yes[ ,]+confirm)[.! ]*$/.test(text);
+  const localities=customers.filter(p=>candidates.includes(p.id)).map(p=>numberedSector(normalize(p.locality))).filter(area=>/\d/.test(area)).sort((a,b)=>b.length-a.length);
+  const withoutLocalities=localities.reduce((rest,area)=>rest.replace(new RegExp('\\b'+area.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'\\b','g'),' '),text);
+  const numberText=withoutLocalities.replace(/\b\d{4}-\d\d-\d\d\b/g,'').replace(/\bsector\s*\d+\b/g,'').replace(/\b(12:30|1:30|8:00)\s*(pm)?/g,'').replace(/\b(?:kar\s+do|do\s+(?:you|we|they|i|it))\b/g,'');
   const numbers=(numberText.match(/\b[a-z0-9]+\b/g)||[]).map(w=>/^\d+$/.test(w)?Number(w):quantities[w]).filter(n=>Number.isSafeInteger(n)&&n>0);
   const unique=[...new Set(numbers)];
   const direction=/\b(kam|less|reduce|remove|minus|fewer|decrease)\b/.test(text)?-1:/\b(zyada|increase|add|more|extra)\b/.test(text)?1:null;
   const scope=/\b(sirf|only|one day|just tomorrow|just today)\b/.test(text)?'once':/\b(kal se|aaj se|from tomorrow|from today|starting|daily|every day|roz|recurring)\b/.test(text)?'recurring':null;
-  const capacity=/\b(sakte|available|availability|capacity|can we|can you|can i|could we|kitne|fit|space|room)\b/.test(text) || /\?$/.test(text);
+  const capacity=/\b(sakte|available|availability|capacity|can we|can you|can i|could we|kitne|fit|space|room)\b/.test(text) ||
+    (/\?$/.test(text)&&(!candidates.length||dateOptions.length||meal||numbers.length));
   const select = /\b(split|dono|both|full|later slot wala|late slot wala|later wala|late wala|pooch|ask the customer)\b/.test(text)?'full':/\b(partial|sirf early|early only|only early|early wala)\b/.test(text)?'partial':null;
   const preferred=/\b(early|12:30)\b/.test(text)&&!select?'early':/\b(later|late|1:30)\b/.test(text)&&!select?'late':null;
   const explicitCustomer=raw.match(/(?:customer\s*[:=]|customer ka naam\s+|naam\s+|for\s+)([\p{L}][\p{L} .'-]{1,45})\s*$/iu)?.[1]?.trim();
   const kind= /^(cancel|discard|radd|रद्द)[.! ]*$/.test(text)?'cancel':
     /^(undo( that)?|wapas lo)[.! ]*$/.test(text)?'undo':
-    /^(haan[ ,]+confirm karo|yes[ ,]+confirm)[.! ]*$/.test(text)?'confirm':
+    confirmation?'confirm':
     /^(replay|repeat|fir se bolo)[.! ]*$/.test(text)?'replay':
     select?'select':capacity?'capacity':direction===-1 || (direction===1 && /\b(roz|se|subscription|daily|har din)\b/.test(text))?'revision':
     !correction && /\b(order|chahiye|want|need|book|reserve|bhejo)\b/.test(text)?'order':null;
   return {kind,date:day,meal,qty:correction?numbers.at(-1)??null:unique.length===1?unique[0]:null,
     scope,direction,candidates,select,preferred,explicitCustomer,correction,
-    unsureQty:!correction && unique.length>1,dateConflict,mealConflict:!correction&&dinner&&lunch};
+    unsureQty:!correction && unique.length>1,dateConflict,dateOptions,mealConflict:!correction&&dinner&&lunch};
+}
+
+export function canUseLocal(parsed,draft) {
+  // Explicit conflicts are best resolved by asking the user.
+  if(parsed.dateConflict||parsed.mealConflict||parsed.unsureQty)return true;
+  const {kind,date,meal,qty,scope,direction,candidates,select,preferred,correction,explicitCustomer}=parsed;
+  if(kind==='capacity'||kind==='order')return Boolean(date&&meal&&qty);
+  if(kind==='revision')return Boolean(date&&qty&&scope&&direction&&candidates.length);
+  return Boolean(draft&&(date||meal||qty||scope||direction||candidates.length||select||preferred||explicitCustomer||correction));
 }
 export async function interpret(raw, local, context) {
   if (globalThis.location?.protocol==='file:') return local;

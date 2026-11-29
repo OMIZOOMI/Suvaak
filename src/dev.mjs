@@ -15,6 +15,6 @@ createServer(async(req,res)=>{
     res.end(Buffer.from(await response.arrayBuffer()));
   }catch{
     res.writeHead(500);
-    res.end('Chalao could not process this request.');
+    res.end('Suvaak could not process this request.');
   }
-}).listen(port,host,()=>console.log('Chalao is ready at http://localhost:'+port+(host==='0.0.0.0'?' (local network enabled)':'')));
+}).listen(port,host,()=>console.log('Suvaak is ready at http://localhost:'+port+(host==='0.0.0.0'?' (local network enabled)':'')));

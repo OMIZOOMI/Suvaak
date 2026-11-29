@@ -2,11 +2,12 @@ import {readFile} from 'node:fs/promises';
 const files={
   '/':'../public/index.html', '/style.css':'../public/style.css', '/app.mjs':'../public/app.mjs',
   '/parse.mjs':'../public/parse.mjs', '/model.mjs':'../public/model.mjs',
-  '/chalao-logo.png':'../assets/brand/chalao-logo.png', '/chalao.webmanifest':'../public/chalao.webmanifest'
+  '/chalao-logo.png':'../assets/brand/chalao-logo.png', '/chalao.webmanifest':'../public/chalao.webmanifest',
+  '/suvaak-icon.svg':'../assets/brand/suvaak-icon.svg'
 };
 const contentTypes={
   html:'text/html; charset=utf-8', css:'text/css; charset=utf-8',
-  mjs:'text/javascript; charset=utf-8', png:'image/png',
+  mjs:'text/javascript; charset=utf-8', png:'image/png', svg:'image/svg+xml',
   webmanifest:'application/manifest+json; charset=utf-8'
 };
 export async function readAssets() {

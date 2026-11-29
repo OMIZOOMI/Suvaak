@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {seed,counters,plans,apply,bill,readState,transact,today,addDays,revision} from '../public/model.mjs';
-import {parseLocal} from '../public/parse.mjs';
+import {parseLocal,canUseLocal} from '../public/parse.mjs';
 import {parseRequest,appHandler} from '../src/server.mjs';
 const date='2026-11-27', tomorrow='2026-11-28', month='2026-11';
 const order={kind:'order',date:tomorrow,customer:'g0',plan:[{batch:'early',qty:12},{batch:'late',qty:8}],message:'Namaste!'};
@@ -73,6 +73,47 @@ test('mixed-language commands clarify names, dates, uncertain quantities and cor
  assert.equal(parse('Today or tomorrow for lunch?').dateConflict,true);
  assert.equal(parse('Haan, confirm karo').kind,'confirm');
 });
+
+test('locality replies resolve a customer without supplying a tiffin quantity',()=>{
+ const parse=text=>parseLocal(text,seed(date).customers,date);
+ for(const text of ['Sector 14','Sector चौदह wale','सेक्टर १४ वाले','Sector fourteen?']){
+   const reply=parse(text);
+   assert.deepEqual(reply.candidates,['s0']);
+   assert.equal(reply.qty,null);
+   assert.equal(reply.kind,null);
+ }
+ const combined=parse('Sector चौदह wale Sharma ji ke kal se do tiffin kam');
+ assert.equal(combined.qty,2);
+});
+
+test('two relative delivery dates stay unresolved until the user chooses one',()=>{
+ const parse=text=>parseLocal(text,seed(date).customers,date);
+ for(const text of ['Kal ya parson 20 lunch chahiye','कल या परसों 20 लंच','Tomorrow or day after tomorrow']){
+   const result=parse(text);
+   assert.equal(result.date,null);
+   assert.equal(result.dateConflict,true);
+   assert.deepEqual(result.dateOptions,[tomorrow,addDays(date,2)]);
+ }
+ assert.equal(parse('day after tomorrow').date,addDays(date,2));
+});
+
+test('confirmation phrases never yield a quantity',()=>{
+ for(const text of ['Haan, confirm kar do','confirm kar do','yes confirm','हाँ, कन्फर्म कर दो']){
+   const result=parseLocal(text,seed(date).customers,date);
+   assert.equal(result.kind,'confirm');
+   assert.equal(result.qty,null);
+ }
+});
+
+test('local parsing handles complete commands and recognized replies, with fallback for unresolved language',()=>{
+ const parse=text=>parseLocal(text,seed(date).customers,date);
+ assert.equal(canUseLocal(parse('Kal 20 extra lunch kar sakte hain?'),null),true);
+ assert.equal(canUseLocal(parse('Sharma ji ke kal se do tiffin kam'),null),true);
+ assert.equal(canUseLocal(parse('Sector चौदह wale'),{kind:'revision'}),true);
+ assert.equal(canUseLocal(parse('Kal ya parson lunch chahiye'),null),true);
+ assert.equal(canUseLocal(parse('Order chahiye'),null),false);
+ assert.equal(canUseLocal(parse('Make the usual arrangement'),{kind:'order'}),false);
+});
 test('parser endpoint refuses to expose an unconfigured model',async()=>{
  const request=new Request('http://localhost/api/parse',{method:'POST',body:'{"text":"kal"}'});
  assert.equal((await parseRequest(request,{})).status,503);
@@ -111,7 +152,7 @@ import {readFile} from 'node:fs/promises';
 import {randomUUID} from 'node:crypto';
 
 test('client command controls run both scenarios from review through persisted updates',async()=>{
-  const registry=new Map(), storage=new Map();
+  const registry=new Map(), storage=new Map(), parseCalls=[];
   const nodes=new Map();
   const stub=selector=>{
     if(selector==='#whatsapp-draft'||selector==='[data-field]')return null;
@@ -128,7 +169,7 @@ test('client command controls run both scenarios from review through persisted u
     window,navigator:{},document:{documentElement:stub('html'),querySelector:stub,querySelectorAll:()=>[],
       addEventListener(event,fn){registry.set(event,fn);}},
     localStorage:browserStorage,structuredClone,crypto:{randomUUID},
-    fetch:async()=>({ok:false}),AbortSignal,console
+    fetch:async(path)=>{if(path==='/api/parse')parseCalls.push(path);return {ok:false};},AbortSignal,console
   });
   let scripts='';
   for(const file of ['model','parse','app']){
@@ -136,7 +177,7 @@ test('client command controls run both scenarios from review through persisted u
   }
   vm.runInContext(scripts,context);
   const click=(act,arg='')=>registry.get('click')({target:{closest:()=>({dataset:{act,arg}})}});
-  const send=text=>vm.runInContext('handle('+JSON.stringify(text)+')',context);
+  const send=(text,signal={})=>vm.runInContext('handle('+JSON.stringify(text)+','+JSON.stringify(signal)+')',context);
   assert.match(stub('#heading').innerHTML,/>Today</);
   // Phase 1: Home and language routing stay separate from the existing order workflows.
   assert.match(stub('#view').innerHTML,/>58<.*Meals to prepare/);
@@ -189,8 +230,17 @@ test('client command controls run both scenarios from review through persisted u
   registry.get('change')({target:{id:'bill-month',value:today().slice(0,7),dataset:{}}});
   assert.match(stub('#view').innerHTML,/data-act="payment"/);
   await click('nav','home');
+  await send('confirm kar do',{voice:true});
+  assert.equal(readState(browserStorage).version,0);
+  assert.doesNotMatch(stub('#assistant').innerHTML,/confirmation-card/);
+  await send('Kal ya parson 16 lunch chahiye');
+  assert.match(stub('#assistant').innerHTML,/Kaunsi date:/);
+  assert.equal((stub('#assistant').innerHTML.match(/data-act="pick-date"/g)||[]).length,2);
+  await send('Kal');
+  assert.match(stub('#assistant').innerHTML,/12 meals at 12:30 PM aur 4 meals at 1:30 PM/);
+  await click('cancel');
   await send('Kal 20 extra lunch kar sakte hain?');
-  assert.match(stub('#assistant').innerHTML,/12 early aur 8 later/);
+  assert.match(stub('#assistant').innerHTML,/12 meals at 12:30 PM aur 8 meals at 1:30 PM/);
   assert.match(stub('#assistant').innerHTML,/Partial plan/);
   assert.equal((stub('#assistant').innerHTML.match(/data-act="plan"/g)||[]).length,2);
   assert.doesNotMatch(stub('#assistant').innerHTML,/data-field=/);
@@ -198,7 +248,7 @@ test('client command controls run both scenarios from review through persisted u
   await send('Later slot wala option. Customer se pooch lo.');
   assert.match(stub('#assistant').innerHTML,/Kis customer/);
   await send('Aarav Mehta');
-  assert.match(stub('#assistant').innerHTML,/₹2,400/);
+  assert.match(stub('#assistant').innerHTML,/confirmation-preview.*₹0.*\+₹2,400.*data-act="confirm"/);
   assert.match(stub('#assistant').innerHTML,/<details class="assistant-details">/);
   assert.match(stub('#assistant').innerHTML,/Confirm change/);
   assert.equal(readState(browserStorage).version,0);
@@ -210,20 +260,38 @@ test('client command controls run both scenarios from review through persisted u
   await click('confirm');
   assert.match(stub('#view').innerHTML,/Awaiting Customer Reply/);
   assert.match(stub('#assistant').innerHTML,/data-act="undo"/);
+  await click('nav','home');
+  await click('home-day','tomorrow');
+  assert.match(stub('#view').innerHTML,/1 order ko customer ke jawab ka intezaar/);
+  assert.doesNotMatch(stub('#view').innerHTML,/all-caught-up/);
+  await click('review-orders');
+  assert.match(stub('#heading').innerHTML,/data-act="orders-back"/);
   const group=readState(browserStorage).db.records.find(r=>r.status==='reserved').group;
   await click('accept',group);
   assert.equal(counters(readState(browserStorage).db,addDays(today(),1),'late').confirmed,30);
   await send('Sharma ji ke kal se do tiffin kam');
   assert.match(stub('#assistant').innerHTML,/Kaunse Sharma ji/);
   assert.match(stub('#assistant').innerHTML,/MG Road/);
-  await send('Sector 14 wale');
-  assert.match(stub('#assistant').innerHTML,/4 se 2/);
+  const versionBeforeReview=readState(browserStorage).version;
+  await send('Haan, confirm kar do',{voice:true});
+  assert.match(stub('#assistant').innerHTML,/Kaunse Sharma ji/);
+  assert.equal(readState(browserStorage).version,versionBeforeReview);
+  await send('Sector चौदह wale',{voice:true});
+  assert.match(stub('#assistant').innerHTML,/confirmation-preview.*Rajesh Sharma.*Sector 14.*4 → 2.*-₹[\d,]+.*data-act="confirm"/);
+  await send('yes confirm');
+  assert.equal(readState(browserStorage).version,versionBeforeReview);
   await send('Nahi, do nahi teen');
-  assert.match(stub('#assistant').innerHTML,/4 se 1/);
-  await click('confirm');
+  assert.match(stub('#assistant').innerHTML,/4 → 1/);
+  await send('confirm kar do',{voice:true,confidence:0.4});
+  assert.equal(readState(browserStorage).version,versionBeforeReview);
+  await send('Haan, confirm kar do',{voice:true,confidence:0.9});
   assert.equal(counters(readState(browserStorage).db,addDays(today(),1),'early').confirmed,37);
   await send('Undo that');
   assert.equal(counters(readState(browserStorage).db,addDays(today(),1),'early').confirmed,40);
+  assert.equal(parseCalls.length,0);
+  await send('Make the usual arrangement');
+  assert.equal(parseCalls.length,1);
+  await click('dismiss');
 
   await click('nav','today');
   await click('delivery-filter','confirmed');

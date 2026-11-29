@@ -1,13 +1,13 @@
 {
   "id": "/",
-  "name": "Chalao",
-  "short_name": "Chalao",
+  "name": "Suvaak",
+  "short_name": "Suvaak",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "theme_color": "#F1F6FA",
   "background_color": "#F1F6FA",
   "icons": [
-    { "src": "/chalao-logo.png", "sizes": "1024x1024", "type": "image/png", "purpose": "any" }
+    { "src": "/suvaak-icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
   ]
 }
