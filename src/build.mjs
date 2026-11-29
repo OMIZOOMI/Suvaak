@@ -12,6 +12,7 @@ const favicon=await readFile(new URL('../assets/brand/suvaak-icon.svg',import.me
 const modules=await Promise.all(['model','parse','whatsapp','app'].map(name=>readFile(new URL('../public/'+name+'.mjs',import.meta.url),'utf8')));
 const js=modules.map(source=>source.replace(/^import .*?;\s*$/gm,'').replace(/^export /gm,'')).join('\n');
 const demo=standalone.replace('<link rel="stylesheet" href="/style.css">',()=>'<style>'+css+'</style>')
+  .replace('<html lang="en">','<html lang="en" data-local-only="true">')
   .replace('href="/suvaak-icon.svg"','href="data:image/svg+xml;base64,'+favicon+'"')
   .replace('<script type="module" src="/app.mjs"></script>',()=>'<script type="module">'+js.replaceAll('</script','<\\/script')+'</script>')
   .replace(/\s*<link rel="(?:manifest|apple-touch-icon)"[^>]*>/g,'');

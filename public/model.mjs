@@ -205,13 +205,32 @@ export function apply(db,action,minDate=today()) {
   return next;
 }
 const storageKey='chalao-workspace-v1';
-export function readState(storage=localStorage) {
-  const raw=storage.getItem(storageKey);
-  return raw?JSON.parse(raw):{db:seed(),history:[],version:0};
+function validWorkspace(db) {
+  return Array.isArray(db?.customers)&&db.customers.every(p=>typeof p?.id==='string'&&typeof p.name==='string'&&typeof p.locality==='string')&&
+    Array.isArray(db.records)&&db.records.every(r=>validDate(r?.date)&&Object.hasOwn(batches,r.batch)&&db.customers.some(p=>p.id===r.customer)&&Number.isFinite(r.qty))&&
+    Array.isArray(db.payments)&&db.payments.every(p=>validDate(p?.date)&&Number.isFinite(p.amount))&&
+    (db.whatsappDrafts===undefined||Array.isArray(db.whatsappDrafts)&&db.whatsappDrafts.every(d=>typeof d?.message==='string'&&typeof d.id==='string'&&Number.isFinite(Date.parse(d.createdAt))))&&
+    (db.whatsappImportKeys===undefined||Array.isArray(db.whatsappImportKeys));
+}
+function loadWorkspace(storage) {
+  try {
+    const state=JSON.parse((storage??globalThis.localStorage).getItem(storageKey));
+    if(Number.isSafeInteger(state?.version)&&state.version>=0&&validWorkspace(state.db)&&Array.isArray(state.history)){
+      return {...state,history:state.history.filter(validWorkspace)};
+    }
+  }catch{}
+  return null;
+}
+export function readState(storage) {
+  return loadWorkspace(storage)??{db:seed(),history:[],version:0};
 }
 export function transact(action,storage=localStorage) {
   const current=readState(storage);
-  if (action.expected!==undefined && action.expected!==current.version) throw Error('The workspace changed. Review the latest preview before confirming.');
+  if (action.expected!==undefined && action.expected!==current.version) {
+    const error=Error('The workspace changed. Review the latest preview before confirming.');
+    error.code='STALE_REVIEW';
+    throw error;
+  }
   if (action.kind==='undo' && !current.history.length) throw Error('No committed changes to undo.');
   const state=action.kind==='undo'
     ? {db:current.history.at(-1),history:current.history.slice(0,-1),version:current.version+1}
@@ -219,7 +238,10 @@ export function transact(action,storage=localStorage) {
   storage.setItem(storageKey,JSON.stringify(state));
   return state;
 }
-export function initialize(storage=localStorage) {
-  if (!storage.getItem(storageKey)) storage.setItem(storageKey,JSON.stringify(readState(storage)));
-  return readState(storage);
+export function initialize(storage) {
+  const previous=loadWorkspace(storage);
+  if(previous)return previous;
+  const initial={db:seed(),history:[],version:0};
+  try{(storage??globalThis.localStorage).setItem(storageKey,JSON.stringify(initial));}catch{}
+  return initial;
 }

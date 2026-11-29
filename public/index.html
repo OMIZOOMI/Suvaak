@@ -42,6 +42,10 @@
         <section class="voice" aria-label="Voice command controls">
           <button type="button" class="mic" id="mic" aria-label="Speak to Suvaak"><span data-icon="mic"></span><span class="mic-label">Speak to Suvaak</span></button>
           <p id="speech-status" role="status"></p>
+          <form id="heard-form" hidden>
+            <label for="heard-text" id="heard-label">Heard:</label>
+            <div class="command"><input id="heard-text" autocomplete="off"><button class="run" id="heard-submit" aria-label="Use edited text" title="Use edited text"><span data-icon="arrow"></span></button></div>
+          </form>
           <button type="button" class="btn outline" id="cancel-request" data-act="cancel">Cancel</button>
           <details id="type-panel">
             <summary id="type-label">Type instead</summary>

@@ -28,6 +28,15 @@ Run the checks from the repository root:
 
 The build also refreshes the standalone demo at `app/index.html`.
 
+## Render Static Site
+
+Create a **Static Site** in Render, connect `OMIZOOMI/Suvaak`, and select the `main` branch. Use these settings and deploy:
+
+    Build Command: npm run build
+    Publish Directory: app
+
+The generated site runs locally in the browser without API keys, a Node server, or a parser API. Open the HTTPS URL in a browser that supports speech recognition and allow microphone access. Speech recognition is provided by the browser, may require a network connection, and depends on device and language support. **Type instead** is available if speech isn’t supported. Test the microphone and WhatsApp handoff on the phone you’ll use for the demo.
+
 The language selector changes both the UI and recognition language. Hinglish and Hindi use hi-IN recognition. English uses en-IN. Accent recognition and spoken replies depend on the browser's speech service, permissions and installed voices.
 
 To enable the Coarena interpreter, copy .env.example to .env and set COARENA_API_KEY. COARENA_MODEL is optional. Without it, the server selects a model from the authenticated catalog. The prototype also has a local interpreter so the seeded demos and editable fields work if the model API is unavailable. Only the server uses the API key. Profile & Settings shows whether the server has a key configured, not whether the live service has been verified.
@@ -35,6 +44,8 @@ To enable the Coarena interpreter, copy .env.example to .env and set COARENA_API
 ## Profile & Settings
 
 Use the gear in the top-right header to edit your kitchen profile, choose Light or Dark, switch language, and toggle automatic spoken replies. The readiness card explains microphone support and the server's Coarena configuration.
+
+Tap the mic during a spoken reply to interrupt and speak. **Heard** shows the recognized text and lets you edit and submit it. **Listen after a question** is off by default. When enabled, it opens a five-second reply window after a clarification. Saved changes still need an explicit confirmation, and opening WhatsApp requires a tap.
 
 Demo & Safety shows the recent undoable changes without inventing timestamps. Reset demo data requires a separate confirmation, restores the sample records, clears Undo history and preserves preferences. It cannot be undone.
 

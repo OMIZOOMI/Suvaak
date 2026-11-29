@@ -38,6 +38,13 @@ const initials=name=>name.split(/\s+/).slice(0,2).map(word=>word[0]).join('').to
 const sum=rows=>rows.reduce((n,row)=>n+row.qty,0);
 // UI copy only. English keys and their Hinglish/Hindi equivalents.
 const copy={
+  'Heard:':['Suna:','सुना:'],'Use edited text':['Edited message use karein','सुधारा गया संदेश इस्तेमाल करें'],
+  'Tap to interrupt':['Rok kar bolne ke liye tap karein','रोककर बोलने के लिए दबाएँ'],
+  'Listen after a question':['Sawaal ke baad sunein','सवाल के बाद सुनें'],
+  'Opens the mic for up to 5 seconds after a clarification.':['Sawaal ke baad mic 5 seconds tak khulta hai.','स्पष्टीकरण के सवाल के बाद माइक 5 सेकंड तक खुलता है।'],
+  'Review again':['Fir se check karein','फिर से जाँचें'],
+  'The workspace changed. Review the latest preview before confirming.':['Workspace badla hai. Naya preview check karein.','काम का डेटा बदल गया है। नया पूर्वावलोकन जाँचें।'],
+  'This order is no longer available to review.':['Yeh order ab review ke liye nahi hai.','यह ऑर्डर अब समीक्षा के लिए उपलब्ध नहीं है।'],
   'WhatsApp':['WhatsApp','व्हाट्सऐप'],'Recent drafts':['Recent drafts','हाल के संदेश'],
   'No announcements saved yet. Start one with the mic.':['Abhi koi announcement saved nahi hai. Mic se shuru karein.','अभी कोई सूचना सेव नहीं है। माइक से शुरू करें।'],
   'Paste group replies':['Group ke jawab paste karein','ग्रुप के जवाब पेस्ट करें'],
@@ -270,13 +277,13 @@ const copy={
   'Edit proposed action':['Edit proposed action','बदलाव की जानकारी बदलें'],'Review your changes when ready.':['Change check karke review karein.','बदलाव की जांच करके देखें।']
 };
 const preferenceKey='chalao-settings-v1';
-const defaults={kitchenName:'',ownerName:'',area:'',theme:'light',language:'Hinglish',voiceFeedback:true};
+const defaults={kitchenName:'',ownerName:'',area:'',theme:'light',language:'Hinglish',voiceFeedback:true,followUpListen:false};
 const trimProfile=value=>typeof value==='string'?value.trim().slice(0,100):'';
 function readPreferences(){
   try{
     const data=JSON.parse(localStorage.getItem(preferenceKey)||'{}')||{};
     return {...defaults,kitchenName:trimProfile(data.kitchenName),ownerName:trimProfile(data.ownerName),area:trimProfile(data.area),
-      theme:data.theme==='dark'?'dark':'light',language:['English','Hinglish','Hindi'].includes(data.language)?data.language:'Hinglish',voiceFeedback:data.voiceFeedback!==false};
+      theme:data.theme==='dark'?'dark':'light',language:['English','Hinglish','Hindi'].includes(data.language)?data.language:'Hinglish',voiceFeedback:data.voiceFeedback!==false,followUpListen:data.followUpListen===true};
   }catch{return {...defaults};}
 }
 let preferences=readPreferences();
@@ -506,6 +513,7 @@ function historyView(){
 function statusItem(title,kind,label,body){
   return '<div class="readiness-item"><div class="readiness-heading"><strong>'+t(title)+'</strong><span class="pill '+(kind==='good'?'good':kind==='neutral'?'neutral':'')+'">'+t(label)+'</span></div><p class="fine">'+t(body)+'</p></div>';
 }
+const isLocalOnly=()=>document.documentElement?.dataset?.localOnly==='true'||globalThis.location?.protocol==='file:';
 function readinessView(){
   const secure=globalThis.isSecureContext!==false;
   const micStatus=!secure?['warn','Needs HTTPS','Microphone access normally requires a secure HTTPS connection. You can still type.']:
@@ -524,14 +532,14 @@ function readinessView(){
 }
 async function checkReadiness(){
   const request=++readinessVersion;
-  coarenaStatus=globalThis.location?.protocol==='file:'?'standalone':'checking';
+  coarenaStatus=isLocalOnly()?'standalone':'checking';
   if(active==='settings')$('#settings-readiness').innerHTML=readinessView();
   const checkMic=async()=>{
     if(!navigator.permissions?.query||globalThis.isSecureContext===false)return 'unknown';
     try{return (await navigator.permissions.query({name:'microphone'})).state;}catch{return 'unknown';}
   };
   const checkAI=async()=>{
-    if(globalThis.location?.protocol==='file:')return 'standalone';
+    if(isLocalOnly())return 'standalone';
     try{
       const response=await fetch('/api/status',{cache:'no-store',signal:AbortSignal.timeout(2200)});
       if(!response.ok)return 'unknown';
@@ -562,6 +570,8 @@ function settingsView(){
     '<section class="settings-card"><h2>'+t('Language')+'</h2><label class="field"><span>'+t('Language')+'</span><select id="profile-language">'+languageOptions+'</select></label></section>'+
     '<section class="settings-card"><h2>'+t('Voice & Kitchen Preferences')+'</h2><div class="preference-row"><div><strong id="readback-label">'+t('Read responses aloud')+'</strong><p class="fine" id="readback-description">'+t('Hear Suvaak’s replies when speech playback is supported.')+'</p></div><button type="button" class="readback-switch" role="switch" aria-checked="'+preferences.voiceFeedback+'" aria-labelledby="readback-label" aria-describedby="readback-description" data-act="toggle-readback"><span class="switch-track"><span></span></span><span>'+t(preferences.voiceFeedback?'On':'Off')+'</span></button></div>'+
     (!synth||!window.SpeechSynthesisUtterance?'<p class="fine readback-note">'+t('Speech playback is unavailable in this browser.')+'</p>':'')+
+    '<div class="preference-row"><div><strong id="follow-up-label">'+t('Listen after a question')+'</strong><p class="fine" id="follow-up-description">'+t('Opens the mic for up to 5 seconds after a clarification.')+'</p></div>'+
+    '<button type="button" class="readback-switch" role="switch" aria-checked="'+preferences.followUpListen+'" aria-labelledby="follow-up-label" aria-describedby="follow-up-description" data-act="toggle-follow-up"><span class="switch-track"><span></span></span><span>'+t(preferences.followUpListen?'On':'Off')+'</span></button></div>'+
     '<div class="settings-status-title"><h3>'+t('Readiness')+'</h3>'+button('Check status','check-readiness','outline')+'</div><div id="settings-readiness" aria-live="polite">'+readinessView()+'</div></section>'+
     '<section class="settings-card"><h2>'+t('Demo & Safety')+'</h2><details class="panel-disclosure undo-disclosure"><summary><span>'+icon('undo')+t('Undo history')+'</span><span class="fine">'+t('{0} saved changes',state.history.length)+'</span></summary><div class="disclosure-body">'+historyView()+'</div></details><div class="reset-zone">'+reset+'</div></section></div>';
 }
@@ -578,7 +588,7 @@ async function resetDemo(){
     };
     state=navigator.locks?await navigator.locks.request('chalao-workspace-write',run):run();
     clearDraft();homeDay='today';customDate='';billMonth='';customerQuery='';pasted='';importDate='';whatsappExpanded=false;deliveryFilter='all';
-    transcript.value='';$('#type-panel').open=false;
+    updateHeard('');transcript.value='';$('#type-panel').open=false;
     settingsNotice='Demo data reset. Your profile and preferences are unchanged.';
     settingsError=false;resetArmed=false;
   }catch{
@@ -587,14 +597,19 @@ async function resetDemo(){
     resetPending=false;render();$('#settings-notice')?.scrollIntoView({block:'nearest'});$('#settings-notice')?.focus({preventScroll:true});
   }
 }
-function announce(title,text,{speak=true,error=false,choices=[],summary='',controls=true,field='',saved=false,notice=false,note='',preview='',customerPrompt=false,primary='Confirm change',extraAction=''}={}) {
+function announce(title,text,{speak=true,error=false,choices=[],summary='',controls=true,field='',saved=false,notice=false,note='',preview='',customerPrompt=false,primary='Confirm change',extraAction='',followUp=false}={}) {
   dialogue={title,text,error,choices,summary,controls,field,saved,notice,note,preview,customerPrompt,primary,extraAction};
   lastReply=resolve(text);
   renderAssistant();
   updateSpeechUI();
   $('#assistant').scrollIntoView({block:'nearest'});
   if(!saved&&!notice)$('#assistant h2')?.focus({preventScroll:true});
-  if(speak&&preferences.voiceFeedback&&active!=='settings') say(lastReply);
+  const prompt=dialogue;
+  const listen=followUp&&preferences.followUpListen?()=>{
+    if(dialogue===prompt&&preferences.followUpListen&&active!=='settings'&&!micBlocked)startSpeech(true);
+  }:null;
+  if(speak&&preferences.voiceFeedback&&active!=='settings')say(lastReply,listen);
+  else if(speak)listen?.();
 }
 function renderAssistant() {
   const main=$('#main-content');
@@ -666,7 +681,7 @@ function ready(title,text,summary,note='',preview='',options={}) {
 function refresh(voice=true) {
   if (!draft) return;
   draft.ready=false;
-  const show=(title,msg,opts)=>announce(l(title),msg,{speak:voice,...opts});
+  const show=(title,msg,opts)=>announce(l(title),msg,{speak:voice,followUp:!opts?.error,...opts});
   if(!validDate(draft.date)&&draft.dateOptions?.length) {
     const dates=draft.dateOptions;
     return show('Delivery date',dateQuestion(dates),{choices:()=>dates.map(date=>button(dateLabel(date,true),'pick-date','choice outline',date)),field:'date'});
@@ -744,17 +759,20 @@ function refresh(voice=true) {
     ()=>'<label class="field message-field">'+t('Editable WhatsApp draft')+'<textarea id="whatsapp-draft">'+esc(draft.message)+'</textarea></label>',
     l('Save to hold these meals. No message is sent and the bill stays unchanged until the customer confirms.'),preview);
 }
-let recognition=null, talking=false, speechToken=0;
+let recognition=null, talking=false, speechToken=0, listenTimer=null, readbackTimer=null, micBlocked=false;
 const Recognition=window.SpeechRecognition||window.webkitSpeechRecognition;
-const transcript=$('#transcript'), mic=$('#mic'), synth=window.speechSynthesis;
+const transcript=$('#transcript'), heard=$('#heard-text'), mic=$('#mic'), synth=window.speechSynthesis;
 function updateSpeechUI(){
   mic.dataset.mode=speechMode;
   $('#main-content').dataset.speechMode=speechMode;
   $('#cancel-request').textContent=t('Cancel');
+  $('#heard-label').textContent=t('Heard:');
+  $('#heard-submit').setAttribute('aria-label',t('Use edited text'));
+  $('#heard-submit').setAttribute('title',t('Use edited text'));
   $('#speech-status').dataset.mode=speechMode;
   $('#speech-status').textContent=speechMode==='idle'&&Recognition?'':t(speechMessage);
   mic.setAttribute('aria-pressed',String(speechMode==='listening'));
-  const label=t(speechMode==='listening'?'Listening… Tap to stop':speechMode==='busy'?'Thinking…':speechMode==='speaking'?'Speaking…':draft?'Speak a reply':'Speak to Suvaak');
+  const label=t(speechMode==='listening'?'Listening… Tap to stop':speechMode==='busy'?'Thinking…':speechMode==='speaking'?'Tap to interrupt':draft?'Speak a reply':'Speak to Suvaak');
   mic.setAttribute('aria-label',label);
   $('#mic .mic-label').textContent=label;
   $('#main-content').dataset.flow=active==='settings'?'idle':draft||dialogue&&!dialogue.saved&&!dialogue.notice||speechMode==='listening'||speechMode==='busy'?'active':'idle';
@@ -769,47 +787,70 @@ function focusTranscript(){
   $('#type-panel').open=true;
   transcript.focus();
 }
-function say(text) {
+function updateHeard(value) {
+  heard.value=value;
+  $('#heard-form').hidden=!value;
+}
+function clearListenTimer(){
+  if(listenTimer!==null){clearTimeout(listenTimer);listenTimer=null;}
+}
+function abortRecognition(){
+  clearListenTimer();
+  const current=recognition;
+  recognition=null;
+  try{current?.abort();}catch{}
+}
+function stopSpeech(){
+  abortRecognition();
+  speechToken++;
+  if(readbackTimer!==null){clearTimeout(readbackTimer);readbackTimer=null;}
+  if(talking){talking=false;synth?.cancel();}
+  idle();
+}
+function say(text,onQuestionEnd=null) {
+  stopSpeech();
   if(!synth || !window.SpeechSynthesisUtterance) {
     setSpeech('error','Spoken replies unavailable · read on screen');
     return;
   }
   const token=++speechToken;
-  if(recognition){const current=recognition;recognition=null;current.abort();}
-  synth.cancel();
   talking=true;
-  const utter=new SpeechSynthesisUtterance(text.replaceAll('₹','rupees '));
+  const utter=new window.SpeechSynthesisUtterance(text.replaceAll('₹','rupees '));
   utter.lang=language()==='English'?'en-IN':'hi-IN';
   const voices=synth.getVoices();
   const voice=voices.find(v=>v.lang===utter.lang)||voices.find(v=>v.lang.startsWith(utter.lang.slice(0,2)));
   if(voice)utter.voice=voice;
   setSpeech('speaking','Speaking…');
   const finish=(error=false)=>{
-    if(token!==speechToken)return;
+    if(token!==speechToken||!talking)return;
     talking=false;
+    if(readbackTimer!==null){clearTimeout(readbackTimer);readbackTimer=null;}
     if(error)setSpeech('error','Spoken reply unavailable · read on screen');
-    else idle();
+    else {idle();onQuestionEnd?.();}
   };
   utter.onend=()=>finish();
   utter.onerror=()=>finish(true);
+  readbackTimer=setTimeout(()=>{
+    if(token!==speechToken||!talking)return;
+    finish(true);synth.cancel();
+  },Math.max(9500,text.length*120));
   try{synth.speak(utter);}catch{finish(true);}
-  setTimeout(()=>{if(token===speechToken&&talking){synth.cancel();finish(true);}},Math.max(9500,text.length*120));
 }
-function startSpeech() {
+function startSpeech(followUp=false) {
+  const automatic=followUp===true;
+  if(pending||active==='settings')return;
+  if(talking)stopSpeech();
   if(!Recognition){setSpeech('error','Speech recognition unavailable · type instead');focusTranscript();return;}
-  if(talking){setSpeech('speaking','Speaking…');return;}
-  if(recognition){recognition.stop();return;}
-  if(pending)return;
+  if(recognition){try{recognition.stop();}catch{stopSpeech();}return;}
   const current=new Recognition();
   recognition=current;
-  const saved=transcript.value;
-  let final='',partial='',confidence=null,errored=false,alternates=[];
+  let final='',partial='',confidence=null,alternates=[];
   current.lang=locales[language()];
   current.interimResults=true;
   current.continuous=false;
   current.maxAlternatives=3;
   setSpeech('listening','Listening… Tap to stop');
-  $('.voice').scrollIntoView({block:'nearest'});
+  if(!automatic)$('.voice').scrollIntoView({block:'nearest'});
   current.onresult=event=>{
     if(recognition!==current)return;
     final='';partial='';confidence=null;alternates=[];
@@ -820,38 +861,46 @@ function startSpeech() {
         alternates.push(...Array.from(result).slice(1).map(a=>a.transcript));
       }else partial+=' '+result[0].transcript;
     }
-    transcript.value=(final+partial).trim();
+    updateHeard((final+partial).trim());
+  };
+  const silence=()=>{
+    if(partial.trim())setSpeech('error','Partial transcript · edit and review');
+    else if(!automatic)setSpeech('error','No speech heard · try again or type');
+    else idle();
   };
   current.onerror=event=>{
     if(recognition!==current)return;
-    errored=true;
-    if(!transcript.value)transcript.value=saved;
-    const msg=event.error==='not-allowed'||event.error==='service-not-allowed'?'Mic permission denied · type instead':
-      event.error==='network'?'Speech connection dropped · type instead':'Speech recognition failed · try again or type';
-    setSpeech('error',msg);
+    abortRecognition();
+    if(event.error==='no-speech'){silence();return;}
+    const denied=event.error==='not-allowed'||event.error==='service-not-allowed';
+    if(denied)micBlocked=true;
+    setSpeech('error',denied?'Mic permission denied · type instead':
+      event.error==='network'?'Speech connection dropped · type instead':'Speech recognition failed · try again or type');
   };
+  current.onstart=()=>{if(recognition===current)micBlocked=false;};
   current.onend=()=>{
     if(recognition!==current)return;
-    recognition=null;
-    if(errored)return;
-    idle();
-    if(final.trim())handle(final.trim(),{voice:true,confidence,alternates});
-    else {
-      if(!partial)transcript.value=saved;
-      setSpeech('error',partial?'Partial transcript · edit and review':'No speech heard · try again or type');
-    }
+    recognition=null;clearListenTimer();
+    if(final.trim()){idle();void handle(final.trim(),{voice:true,confidence,alternates});}
+    else silence();
   };
-  try{current.start();}catch{
-    recognition=null;setSpeech('error','Speech recognition unavailable · type instead');focusTranscript();
+  if(automatic)listenTimer=setTimeout(()=>{
+    if(recognition!==current)return;
+    if(final.trim()){const reply=final.trim();abortRecognition();idle();void handle(reply,{voice:true,confidence,alternates});}
+    else {abortRecognition();silence();}
+  },5000);
+  try{current.start();}catch(e){
+    abortRecognition();
+    if(e.name==='NotAllowedError')micBlocked=true;
+    setSpeech('error',e.name==='NotAllowedError'?'Mic permission denied · type instead':'Speech recognition unavailable · type instead');
+    if(!automatic)focusTranscript();
   }
 }
 let parseVersion=0;
 function clearDraft(){
   parseVersion++;
   pending=false;draft=null;dialogue=null;dateClarification=[];commandDate=null;
-  if(recognition){const current=recognition;recognition=null;current.abort();}
-  if(talking){speechToken++;talking=false;synth?.cancel();}
-  idle();
+  stopSpeech();
 }
 const newDraft=(kind,values={})=>({kind,customer:null,meal:kind==='revision'?'lunch':null,...values});
 const isCommand=kind=>['capacity','revision','order'].includes(kind);
@@ -887,7 +936,7 @@ async function handle(raw,signal={}) {
   if(draft&&!draft.ready&&document.querySelector('[data-field]'))pullFields();
   const prior=draft?.ready;
   let parsed=p;
-  if(!canUseLocal(p,draft)&&globalThis.location?.protocol!=='file:'){
+  if(!canUseLocal(p,draft)&&!isLocalOnly()){
     const request=++parseVersion;
     pending=true;
     setSpeech('busy','Thinking…');
@@ -904,7 +953,7 @@ async function handle(raw,signal={}) {
   if(isNew && !isCommand(parsed.kind)) {
     if(parsed.dateConflict){
       dateClarification=parsed.dateOptions;commandDate=null;
-      announce(l('Delivery date'),dateQuestion(dateClarification),{choices:()=>dateClarification.map(day=>button(dateLabel(day,true),'standalone-date','choice outline',day)),controls:false});return;
+      announce(l('Delivery date'),dateQuestion(dateClarification),{choices:()=>dateClarification.map(day=>button(dateLabel(day,true),'standalone-date','choice outline',day)),controls:false,followUp:true});return;
     }
     if(parsed.scopeConflict){announce(l('How often?'),l('One day or every day until month-end?'));return;}
     const message=l('Try “Can we make 20 extra lunch meals tomorrow?” or “Reduce Sharma ji’s daily tiffins by two from tomorrow.”');
@@ -949,7 +998,7 @@ async function handle(raw,signal={}) {
 }
 function selectStandaloneDate(date){
   commandDate=date;dateClarification=[];
-  announce(l('Delivery date'),l('What should I do for {0}?',()=>dateLabel(date,true)),{controls:false});
+  announce(l('Delivery date'),l('What should I do for {0}?',()=>dateLabel(date,true)),{controls:false,followUp:true});
 }
 function writeAction(action){
   const run=()=>transact(action);
@@ -1000,6 +1049,10 @@ async function commit(action) {
     if(draft){draft.ready=false;draft.plan=null;draft.selected=null;}
     dialogue=null;
     render();
+    if(e.code==='STALE_REVIEW'&&draft){
+      announce(l('Review before saving'),l(e.message),{error:true,speak:false,controls:false,extraAction:()=>button('Review again','review-again','primary')});
+      return;
+    }
     if(draft?.kind==='payment'){renderPayment(e.message);return;}
     if(draft?.kind==='whatsapp-import'){showImportReview(e.message);return;}
     if(draft?.kind==='whatsapp-draft'){renderAnnouncement(e.message);return;}
@@ -1022,6 +1075,7 @@ async function confirm() {
     if($('#whatsapp-draft'))draft.message=$('#whatsapp-draft').value;
     action={...draft,kind:['revision','status','delivery','payment'].includes(draft.kind)?draft.kind:'order'};
   }
+  stopSpeech();
   draft.ready=false;
   renderAssistant();
   await commit(action);
@@ -1032,7 +1086,7 @@ function decisionRows(row){
 const decisionText=rows=>person(db(),rows[0].customer).name+' · '+orderSlotsLabel(rows)+' · '+dateLabel(rows[0].date)+' · '+money(orderValue(rows))+'.';
 function reviewDecision(id) {
   const row=db().records.find(r=>r.id===id);
-  if(!row)return;
+  if(!row||row.status!=='decision'||row.date<today()){unavailableReview();return;}
   const rows=decisionRows(row);
   draft={kind:'decision',id,expected:state.version};
   announce(l('Review incoming order'),()=>decisionText(rows),
@@ -1040,7 +1094,7 @@ function reviewDecision(id) {
 }
 function reviewDelivery(id) {
   const row=db().records.find(r=>r.id===id);
-  if(!row)return;
+  if(!row||row.status!=='confirmed'||row.qty<=0||row.date>today()){unavailableReview();return;}
   clearDraft();
   draft={kind:'delivery',id,expected:state.version,ready:true};
   announce(l('Mark delivery complete?'),()=>person(db(),row.customer).name+' · '+t('{0} meals at {1}',row.qty,batches[row.batch].time)+' · '+dateLabel(row.date)+'.',
@@ -1057,9 +1111,11 @@ function renderPayment(error='') {
       '</div><div class="actions">'+button('Review payment','review-payment','primary')+'</div>'});
   $('#payment-amount')?.focus({preventScroll:true});
 }
-function reviewPayment() {
-  draft.amount=$('#payment-amount').valueAsNumber;
-  draft.date=$('#payment-date').value;
+function reviewPayment(fromDraft=false) {
+  if(!fromDraft){
+    draft.amount=$('#payment-amount').valueAsNumber;
+    draft.date=$('#payment-date').value;
+  }
   try {
     if(!draft.date.startsWith(draft.month+'-')) throw Error('Choose a payment date within the selected billing month.');
     apply(db(),draft);
@@ -1071,6 +1127,20 @@ function reviewPayment() {
       {speak:false,controls:false});
     $('#assistant [data-act="confirm"]')?.focus({preventScroll:true});
   }catch(e){renderPayment(e.message);}
+}
+function unavailableReview(){
+  clearDraft();
+  announce(l('Review before saving'),l('This order is no longer available to review.'),{error:true,speak:false,controls:false});
+}
+function reviewAgain(){
+  if(!draft)return;
+  if(draft.kind==='status')return reviewDecision(draft.reviewId||draft.id);
+  if(draft.kind==='delivery')return reviewDelivery(draft.id);
+  if(draft.kind==='payment')return person(db(),draft.customer)?reviewPayment(true):unavailableReview();
+  if(draft.kind==='whatsapp-import')return showImportReview();
+  if(draft.kind==='whatsapp-draft')return renderAnnouncement();
+  if(draft.kind==='customer-phone')return person(db(),draft.customer)?showCustomerPhone(person(db(),draft.customer)):unavailableReview();
+  refresh(false);
 }
 async function share(group) {
   const text=db().records.find(r=>r.group===group)?.message;
@@ -1203,7 +1273,9 @@ async function copyWhatsApp(message,target){
   }
 }
 let customDate='';
-$('#command').addEventListener('submit',e=>{e.preventDefault();$('#type-panel').open=false;handle(transcript.value);});
+$('#command').addEventListener('submit',e=>{e.preventDefault();stopSpeech();$('#type-panel').open=false;handle(transcript.value);});
+heard.addEventListener('input',()=>{if(recognition||talking)stopSpeech();});
+$('#heard-form').addEventListener('submit',e=>{e.preventDefault();stopSpeech();handle(heard.value);});
 $('#view').addEventListener('input',e=>{
   if(e.target.id==='inbox-message')pasted=e.target.value;
   if(active==='settings'&&['kitchenName','ownerName','area'].includes(e.target.name))profileDraft[e.target.name]=e.target.value;
@@ -1241,6 +1313,7 @@ document.addEventListener('change',e=>{
     return;
   }
   if(e.target.id==='language'||e.target.id==='profile-language'){
+    stopSpeech();
     if(draft&&!draft.ready)pullFields();
     if(draft&&$('#whatsapp-draft'))draft.message=$('#whatsapp-draft').value;
     if(draft?.kind==='payment'&&!draft.ready&&$('#payment-amount')){draft.amount=$('#payment-amount').value;draft.date=$('#payment-date').value;}
@@ -1250,11 +1323,13 @@ document.addEventListener('change',e=>{
     if(e.target.id==='profile-language')$('#profile-language')?.focus({preventScroll:true});
     return;
   }
-  if(e.target.id==='bill-month'){billMonth=e.target.value.match(/^\d{4}-\d{2}$/)?.[0]||'';render();}
-  if(e.target.id==='work-date'&&validDate(e.target.value)){customDate=e.target.value;render();}
+  if(e.target.id==='bill-month'){stopSpeech();billMonth=e.target.value.match(/^\d{4}-\d{2}$/)?.[0]||'';render();}
+  if(e.target.id==='work-date'&&validDate(e.target.value)){stopSpeech();customDate=e.target.value;render();}
   if(e.target.dataset.field==='customer'&&draft){pullFields();refresh(false);}
 });
 mic.addEventListener('click',startSpeech);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)stopSpeech();});
+window.addEventListener('pagehide',stopSpeech);
 window.addEventListener('storage',e=>{
   if(e.key==='chalao-workspace-v1'){state=readState();render();}
   if(e.key===preferenceKey){preferences=readPreferences();updateAppearance();if(!draft&&!pending)render();}
@@ -1263,9 +1338,9 @@ document.addEventListener('click',async e=>{
   const trigger=e.target.closest('[data-act]');
   if(!trigger)return;
   const {act,arg}=trigger.dataset;
+  if(recognition||talking)stopSpeech();
   if(act==='settings-open'){
     if(active==='settings'||draft||pending||speechMode==='listening'||dialogue&&!dialogue.saved&&!dialogue.notice)return;
-    if(talking){speechToken++;talking=false;synth?.cancel();idle();}
     settingsReturn=active;active='settings';profileDraft={kitchenName:preferences.kitchenName||t('Home Kitchen'),ownerName:preferences.ownerName,area:preferences.area};
     settingsNotice='';settingsError=false;resetArmed=false;profileExpanded=false;
     render();window.scrollTo(0,0);$('#heading h1')?.focus({preventScroll:true});void checkReadiness();return;
@@ -1280,6 +1355,9 @@ document.addEventListener('click',async e=>{
     }
     if(act==='toggle-readback'){
       savePreferences({voiceFeedback:!preferences.voiceFeedback});if(!preferences.voiceFeedback&&speechMessage.startsWith('Spoken'))idle();render();$('#view [data-act="toggle-readback"]')?.focus({preventScroll:true});return;
+    }
+    if(act==='toggle-follow-up'){
+      savePreferences({followUpListen:!preferences.followUpListen});render();$('#view [data-act="toggle-follow-up"]')?.focus({preventScroll:true});return;
     }
     if(act==='check-readiness'){void checkReadiness();return;}
     if(act==='settings-undo'&&!resetPending&&!settingsUndoPending&&state.history.length){
@@ -1327,6 +1405,7 @@ document.addEventListener('click',async e=>{
     renderPayment();return;
   }
   if(act==='review-payment'&&draft?.kind==='payment'){reviewPayment();return;}
+  if(act==='review-again'){reviewAgain();return;}
   if(act==='replay'){say(lastReply);return;}
   if(act==='retry'){if(Recognition)startSpeech();else{transcript.value=lastInput;focusTranscript();}return;}
   if(act==='edit'){transcript.value=lastInput;focusTranscript();return;}
@@ -1392,7 +1471,3 @@ document.addEventListener('click',async e=>{
 });
 idle();
 render();
-if(state.history.length)announce(l('Saved'),l('A previous change is saved.'),{saved:true,speak:false,controls:false});
-
-
-

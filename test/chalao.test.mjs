@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {seed,counters,plans,apply,bill,readState,transact,today,addDays,revision} from '../public/model.mjs';
+import {seed,counters,plans,apply,bill,initialize,readState,transact,today,addDays,revision} from '../public/model.mjs';
 import {parseLocal,canUseLocal} from '../public/parse.mjs';
 import {parseRequest,appHandler} from '../src/server.mjs';
 const date='2026-11-27', tomorrow='2026-11-28', month='2026-11';
@@ -163,8 +163,8 @@ import vm from 'node:vm';
 import {readFile} from 'node:fs/promises';
 import {randomUUID} from 'node:crypto';
 
-test('client command controls run both scenarios from review through persisted updates',async()=>{
-  const registry=new Map(), storage=new Map(), parseCalls=[];
+async function clientHarness({initial=[],speech={},timers={},localOnly=false}={}){
+  const registry=new Map(), storage=new Map(initial), parseCalls=[];
   const nodes=new Map();
   const stub=selector=>{
     if(selector==='#whatsapp-draft'||selector==='[data-field]')return null;
@@ -176,11 +176,12 @@ test('client command controls run both scenarios from review through persisted u
     return nodes.get(selector);
   };
   const browserStorage={getItem:key=>storage.get(key),setItem:(key,value)=>storage.set(key,value)};
-  const window={addEventListener(){},scrollTo(){}};
+  const window={addEventListener(){},scrollTo(){},...speech};
+  if(localOnly)stub('html').dataset.localOnly='true';
   const context=vm.createContext({
     window,navigator:{},document:{documentElement:stub('html'),querySelector:stub,querySelectorAll:()=>[],
       addEventListener(event,fn){registry.set(event,fn);}},
-    localStorage:browserStorage,structuredClone,crypto:{randomUUID},
+    localStorage:browserStorage,structuredClone,crypto:{randomUUID},setTimeout,clearTimeout,...timers,
     fetch:async(path)=>{if(path==='/api/parse')parseCalls.push(path);return {ok:false};},AbortSignal,console
   });
   let scripts='';
@@ -190,6 +191,11 @@ test('client command controls run both scenarios from review through persisted u
   vm.runInContext(scripts,context);
   const click=(act,arg='')=>registry.get('click')({target:{closest:()=>({dataset:{act,arg}})}});
   const send=(text,signal={})=>vm.runInContext('handle('+JSON.stringify(text)+','+JSON.stringify(signal)+')',context);
+  return {registry,stub,browserStorage,parseCalls,click,send,context};
+}
+
+test('client command controls run both scenarios from review through persisted updates',async()=>{
+  const {registry,stub,browserStorage,parseCalls,click,send,context}=await clientHarness();
   assert.match(stub('#heading').innerHTML,/>Today</);
   // Phase 1: Home and language routing stay separate from the existing order workflows.
   assert.match(stub('#view').innerHTML,/>58<.*Meals to prepare/);
@@ -454,4 +460,117 @@ test('client command controls run both scenarios from review through persisted u
   await click('settings-back');
   await click('nav','home');
   assert.match(stub('#view').innerHTML,/>58</);
+});
+
+
+test('malformed workspace storage boots with a clean sample and discards invalid undo history',async()=>{
+  const key='chalao-workspace-v1';
+  const {stub,browserStorage}=await clientHarness({initial:[[key,'{broken JSON']]});
+  assert.match(stub('#view').innerHTML,/Meals to prepare/);
+  assert.equal(readState(browserStorage).version,0);
+  browserStorage.setItem(key,JSON.stringify({db:{customers:[],records:[null],payments:[]},history:[],version:0}));
+  assert.equal(initialize(browserStorage).db.customers.length,14);
+  browserStorage.setItem(key,JSON.stringify({db:seed(today()),history:[null,{}],version:3}));
+  assert.deepEqual(readState(browserStorage).history,[]);
+});
+
+test('a stale review offers Review again and requires a fresh confirmation',async()=>{
+  const {click,stub,browserStorage}=await clientHarness();
+  await click('nav','orders');
+  await click('deliver','e0');
+  transact({kind:'customer-phone',customer:'g0',phone:'+14155550100'},browserStorage);
+  await click('confirm');
+  assert.match(stub('#assistant').innerHTML,/data-act="review-again"/);
+  assert.doesNotMatch(stub('#assistant').innerHTML,/data-act="confirm"/);
+  assert.equal(readState(browserStorage).db.records.find(row=>row.id==='e0').status,'confirmed');
+  await click('review-again');
+  assert.match(stub('#assistant').innerHTML,/data-act="confirm"/);
+  await click('confirm');
+  assert.equal(readState(browserStorage).db.records.find(row=>row.id==='e0').status,'completed');
+  const reloaded=await clientHarness({initial:[['chalao-workspace-v1',browserStorage.getItem('chalao-workspace-v1')]]});
+  assert.equal(reloaded.stub('#assistant').innerHTML,'');
+});
+
+test('the standalone marker suppresses Coarena requests for unresolved commands',async()=>{
+  const {send,parseCalls,stub}=await clientHarness({localOnly:true});
+  await send('Make the usual arrangement');
+  assert.equal(parseCalls.length,0);
+  assert.match(stub('#assistant').innerHTML,/Message check karein/);
+});
+
+test('voice interruption, opt-in follow-up, silence, permissions and late events',async()=>{
+  const utterances=[], recognitions=[], queued=new Map();
+  let cancellations=0,timerId=0;
+  class MockRecognition{
+    constructor(){recognitions.push(this);}
+    start(){this.started=true;}
+    abort(){this.aborted=true;this.onend?.();}
+    result(text,isFinal=true){
+      this.onresult?.({results:[Object.assign([{transcript:text,confidence:0.9}],{isFinal})]});
+    }
+  }
+  const {send,click,stub,registry,browserStorage}=await clientHarness({
+    speech:{SpeechRecognition:MockRecognition,SpeechSynthesisUtterance:class{},
+      speechSynthesis:{getVoices:()=>[],speak:utterance=>utterances.push(utterance),cancel:()=>{cancellations++;}}},
+    timers:{setTimeout:(fn,delay)=>{queued.set(++timerId,{fn,delay});return timerId;},clearTimeout:id=>queued.delete(id)}
+  });
+  const mic=()=>registry.get('#micclick')({});
+  await send('Sharma ji ke kal se do tiffin kam');
+  utterances.at(-1).onend();
+  assert.equal(recognitions.length,0);
+  await click('cancel');
+  await click('settings-open');await click('toggle-follow-up');await click('settings-back');
+  await send('Sharma ji ke kal se do tiffin kam');
+  const interrupted=utterances.at(-1);
+  mic();
+  assert.equal(cancellations,1);
+  assert.equal(recognitions.at(-1).started,true);
+  interrupted.onend();
+  assert.equal(recognitions.length,1);
+  const denied=recognitions.at(-1);
+  denied.onerror({error:'not-allowed'});
+  assert.equal(denied.aborted,true);
+  assert.equal(stub('#speech-status').dataset.mode,'error');
+  assert.equal(stub('#type-panel').open,true);
+  denied.result('Undo that');denied.onend();
+  assert.equal(stub('#heard-text').value,'');
+  mic();recognitions.at(-1).onstart();recognitions.at(-1).onend();
+  assert.equal(stub('#speech-status').dataset.mode,'error');
+  await click('cancel');
+  await send('Sharma ji ke kal se do tiffin kam');
+  utterances.at(-1).onend();
+  const auto=recognitions.at(-1);
+  assert.equal(stub('#mic').dataset.mode,'listening');
+  const timer=[...queued.values()].find(task=>task.delay===5000);
+  assert.ok(timer);
+  timer.fn();
+  assert.equal(auto.aborted,true);
+  assert.equal(stub('#mic').dataset.mode,'idle');
+  assert.match(stub('#assistant').innerHTML,/Kaunse Sharma ji/);
+  mic();const reply=recognitions.at(-1);
+  reply.result('Sector 140 wale',false);
+  assert.equal(stub('#heard-form').hidden,false);
+  assert.equal(stub('#heard-text').value,'Sector 140 wale');
+  stub('#heard-text').value='Sector 14 wale';
+  registry.get('#heard-textinput')({});
+  registry.get('#heard-formsubmit')({preventDefault(){}});
+  assert.match(stub('#assistant').innerHTML,/4 → 2/);
+  utterances.at(-1).onend();
+  assert.equal(stub('#mic').dataset.mode,'idle');
+  mic();const stale=recognitions.at(-1);
+  stale.result('yes confirm');
+  await click('confirm');
+  const version=readState(browserStorage).version;
+  stale.result('Undo that');stale.onend();
+  assert.equal(readState(browserStorage).version,version);
+  assert.equal(stale.aborted,true);
+  mic();const switched=recognitions.at(-1);
+  await click('nav','customers');
+  switched.result('Undo that');switched.onend();
+  assert.equal(readState(browserStorage).version,version);
+  assert.equal(stub('#main-content').dataset.tab,'customers');
+  mic();const cancelled=recognitions.at(-1);
+  await click('cancel');
+  cancelled.result('Undo that');cancelled.onend();
+  assert.equal(readState(browserStorage).version,version);
 });
