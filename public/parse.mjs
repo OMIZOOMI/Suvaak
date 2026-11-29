@@ -6,18 +6,22 @@ const hindi = {
   दो:'do', तीन:'teen', चार:'char', छह:'chhe', आठ:'aath', दस:'das', बारह:'barah', बीस:'bees', एक:'ek', पांच:'paanch', पाँच:'paanch',
   शर्मा:'sharma', राजेश:'rajesh', नेहा:'neha', जी:'ji', सेक्टर:'sector', चौदह:'chaudah', वाले:'wale', टिफिन:'tiffin', टिफ़िन:'tiffin',
   कम:'kam', ज्यादा:'zyada', ज़्यादा:'zyada', एक्स्ट्रा:'extra', लंच:'lunch', डिनर:'dinner', खाना:'khana', नहीं:'nahi', हाँ:'haan', हां:'haan',
-  कन्फर्म:'confirm', कंफर्म:'confirm', करो:'karo', कैंसल:'cancel', कर:'kar', बाद:'late', वाला:'wala', ऑप्शन:'option', कस्टमर:'customer', पूछ:'pooch',
+  कन्फर्म:'confirm', कंफर्म:'confirm', पक्का:'pakka', करो:'karo', कैंसल:'cancel', कर:'kar', बाद:'late', वाला:'wala', ऑप्शन:'option', कस्टमर:'customer', पूछ:'pooch',
   पहले:'early', दोनों:'dono', शाम:'shaam', रात:'raat', दोपहर:'dopahar', कितने:'kitne', करसकते:'kar sakte'
 };
 const quantities = {ek:1,one:1,do:2,two:2,teen:3,tin:3,three:3,char:4,chaar:4,four:4,paanch:5,panch:5,five:5,chhe:6,six:6,saat:7,seven:7,aath:8,eight:8,nine:9,das:10,ten:10,barah:12,twelve:12,chaudah:14,fourteen:14,bees:20,bis:20,twenty:20};
+export const quantityWord=word=>/^\d+$/.test(word)?Number(word):Object.hasOwn(quantities,word)?quantities[word]:null;
 export const normalize = raw => raw.toLowerCase().replace(/[०-९]/g,c=>String(c.charCodeAt(0)-2406)).replace(/[\u0900-\u097f]+/g,w=>hindi[w]||w).replace(/sharm+a|sarma/g,'sharma').trim();
 const numberedSector = text => text.replace(/\bsector\s+([a-z]+)\b/g,(match,word)=>Object.hasOwn(quantities,word)?'sector '+quantities[word]:match);
+const bounded = (phrase,flags='u')=>new RegExp('(?<![\\p{L}\\p{M}\\p{N}])'+phrase.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'(?![\\p{L}\\p{M}\\p{N}])',flags);
 function matches(text, customers) {
+  const sector=text.match(/\bsector\s+\d+\b/)?.[0];
+  if(sector)return customers.filter(p=>bounded(sector).test(numberedSector(normalize(p.locality)))).map(p=>p.id);
   const found = customers.filter(p=>{
-    const [first]=p.name.toLowerCase().split(' ');
+    const name=normalize(p.name), [first]=name.split(' ');
     const neighborhood=numberedSector(normalize(p.locality));
-    return text.includes(p.name.toLowerCase()) || new RegExp('\\b'+first.replace(/[^a-z]/g,'')+'\\b').test(text) ||
-       (neighborhood!=='one-off customer' && text.includes(neighborhood)) ||
+    return bounded(name).test(text) || (first && bounded(first).test(text)) ||
+       (neighborhood&&neighborhood!=='one-off customer' && bounded(neighborhood).test(text)) ||
        (neighborhood==='mg road' && /m\.?\s*g\.?\s+road|em gee road/.test(text));
   });
   return found.length ? found.map(p=>p.id) : /\bsharma\b/.test(text)?customers.filter(p=>p.name.endsWith(' Sharma')).map(p=>p.id):[];
@@ -37,14 +41,18 @@ export function parseLocal(raw,customers,date) {
   let meal=dinner&&!lunch?'dinner':lunch&&!dinner?'lunch':null;
   if (correction && dinner && lunch) meal=[...text.matchAll(/\b(lunch|dinner)\b/g)].at(-1)?.[0]||null;
   const candidates=matches(text,customers);
-  const confirmation=/^(?:(?:haan[ ,]+)?confirm\s+(?:karo|kar\s+do)|yes[ ,]+confirm)[.! ]*$/.test(text);
+  const confirmation=/^(?:(?:haan[ ,]+)?(?:confirm|pakka)\s+(?:karo|kar\s+do)|yes[ ,]+confirm)[.!?।… ]*$/.test(text);
+  const unmatchedLocality=/\bsector\s+\d+\b/.test(text)&&!candidates.length;
   const localities=customers.filter(p=>candidates.includes(p.id)).map(p=>numberedSector(normalize(p.locality))).filter(area=>/\d/.test(area)).sort((a,b)=>b.length-a.length);
-  const withoutLocalities=localities.reduce((rest,area)=>rest.replace(new RegExp('\\b'+area.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'\\b','g'),' '),text);
+  const withoutLocalities=localities.reduce((rest,area)=>rest.replace(bounded(area,'gu'),' '),text);
   const numberText=withoutLocalities.replace(/\b\d{4}-\d\d-\d\d\b/g,'').replace(/\bsector\s*\d+\b/g,'').replace(/\b(12:30|1:30|8:00)\s*(pm)?/g,'').replace(/\b(?:kar\s+do|do\s+(?:you|we|they|i|it))\b/g,'');
-  const numbers=(numberText.match(/\b[a-z0-9]+\b/g)||[]).map(w=>/^\d+$/.test(w)?Number(w):quantities[w]).filter(n=>Number.isSafeInteger(n)&&n>0);
+  const numbers=(numberText.match(/\b[a-z0-9]+\b/g)||[]).map(quantityWord).filter(n=>Number.isSafeInteger(n)&&n>0);
   const unique=[...new Set(numbers)];
   const direction=/\b(kam|less|reduce|remove|minus|fewer|decrease)\b/.test(text)?-1:/\b(zyada|increase|add|more|extra)\b/.test(text)?1:null;
-  const scope=/\b(sirf|only|one day|just tomorrow|just today)\b/.test(text)?'once':/\b(kal se|aaj se|from tomorrow|from today|starting|daily|every day|roz|recurring)\b/.test(text)?'recurring':null;
+  const once=/\b(sirf|only|one day|just tomorrow|just today)\b/.test(text);
+  const recurring=/\b(kal se|aaj se|from tomorrow|from today|starting|daily|every day|roz|recurring)\b/.test(text);
+  const scopeConflict=once&&recurring;
+  const scope=scopeConflict?null:once?'once':recurring?'recurring':null;
   const capacity=/\b(sakte|available|availability|capacity|can we|can you|can i|could we|kitne|fit|space|room)\b/.test(text) ||
     (/\?$/.test(text)&&(!candidates.length||dateOptions.length||meal||numbers.length));
   const select = /\b(split|dono|both|full|later slot wala|late slot wala|later wala|late wala|pooch|ask the customer)\b/.test(text)?'full':/\b(partial|sirf early|early only|only early|early wala)\b/.test(text)?'partial':null;
@@ -58,12 +66,12 @@ export function parseLocal(raw,customers,date) {
     !correction && /\b(order|chahiye|want|need|book|reserve|bhejo)\b/.test(text)?'order':null;
   return {kind,date:day,meal,qty:correction?numbers.at(-1)??null:unique.length===1?unique[0]:null,
     scope,direction,candidates,select,preferred,explicitCustomer,correction,
-    unsureQty:!correction && unique.length>1,dateConflict,dateOptions,mealConflict:!correction&&dinner&&lunch};
+    unsureQty:!correction && unique.length>1,dateConflict,dateOptions,scopeConflict,unmatchedLocality,mealConflict:!correction&&dinner&&lunch};
 }
 
 export function canUseLocal(parsed,draft) {
   // Explicit conflicts are best resolved by asking the user.
-  if(parsed.dateConflict||parsed.mealConflict||parsed.unsureQty)return true;
+  if(parsed.dateConflict||parsed.scopeConflict||parsed.mealConflict||parsed.unsureQty||parsed.unmatchedLocality)return true;
   const {kind,date,meal,qty,scope,direction,candidates,select,preferred,correction,explicitCustomer}=parsed;
   if(kind==='capacity'||kind==='order')return Boolean(date&&meal&&qty);
   if(kind==='revision')return Boolean(date&&qty&&scope&&direction&&candidates.length);

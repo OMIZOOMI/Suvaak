@@ -1,5 +1,6 @@
-import {batches,money,today,addDays,pretty,person,counters,bill,plans,revision,apply,initialize,transact,readState,validDate,seed} from './model.mjs';
+import {batches,money,today,addDays,pretty,person,counters,bill,plans,revision,apply,initialize,transact,readState,validDate,seed,lastClosedMonth} from './model.mjs';
 import {locales,parseLocal,canUseLocal,interpret} from './parse.mjs';
+import {whatsappIntent,announcementDraft,whatsappLink,unpaidForClosedMonth,reminderMessage,parseWhatsAppThread,whatsappThreadLimit} from './whatsapp.mjs';
 
 const icons={
   settings:'<path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z"/><path d="M10 2h4l.6 2.8 2 .8 2.4-1.5 2.9 2.9-1.5 2.4.8 2L24 12l-2.8.6-.8 2 1.5 2.4-2.9 2.9-2.4-1.5-2 .8L14 22h-4l-.6-2.8-2-.8L5 19.9 2.1 17l1.5-2.4-.8-2L0 12l2.8-.6.8-2L2.1 7 5 4.1l2.4 1.5 2-.8z" transform="translate(1 1) scale(.92)"/>',
@@ -37,6 +38,63 @@ const initials=name=>name.split(/\s+/).slice(0,2).map(word=>word[0]).join('').to
 const sum=rows=>rows.reduce((n,row)=>n+row.qty,0);
 // UI copy only. English keys and their Hinglish/Hindi equivalents.
 const copy={
+  'WhatsApp':['WhatsApp','व्हाट्सऐप'],'Recent drafts':['Recent drafts','हाल के संदेश'],
+  'No announcements saved yet. Start one with the mic.':['Abhi koi announcement saved nahi hai. Mic se shuru karein.','अभी कोई सूचना सेव नहीं है। माइक से शुरू करें।'],
+  'Paste group replies':['Group ke jawab paste karein','ग्रुप के जवाब पेस्ट करें'],
+  'Pasted replies stay on this device.':['Paste kiye jawab isi device par rehte hain.','पेस्ट किए गए जवाब इसी डिवाइस पर रहते हैं।'],
+  'Order date when the reply gives none':['Jawab mein date na ho to yeh date','जवाब में तारीख न हो तो यह तारीख'],
+  'Review replies':['Jawab check karein','जवाब देखें'],'Edit excerpt':['Excerpt edit karein','संदेश बदलें'],
+  'Add at least one reply to review.':['Review ke liye kam se kam ek jawab paste karein.','जाँचने के लिए कम से कम एक जवाब पेस्ट करें।'],
+  'Select the replies you want to apply.':['Jo jawab save karne hain unhein chunein.','जिन जवाबों को लागू करना है उन्हें चुनें।'],
+  'Select at least one reply.':['Kam se kam ek jawab chunein.','कम से कम एक जवाब चुनें।'],
+  'No replies are ready. Check the lines below.':['Koi jawab ready nahi hai. Neeche check karein.','कोई जवाब तैयार नहीं है। नीचे की पंक्तियाँ देखें।'],
+  'Apply selected replies':['Chune hue jawab save karein','चुने हुए जवाब लागू करें'],
+  'Confirm held order':['Held order confirm karein','रोका हुआ ऑर्डर पक्का करें'],
+  'Add pending order':['Pending order jodein','लंबित ऑर्डर जोड़ें'],
+  'Needs review':['Check karein','जाँच ज़रूरी है'],'WhatsApp replies applied':['WhatsApp ke jawab save ho gaye','व्हाट्सऐप के जवाब लागू हुए'],
+  'Add a customer name before this message.':['Message ke aage customer ka naam likhein.','संदेश से पहले ग्राहक का नाम लिखें।'],
+  'More than one customer has this name. Add the area in parentheses.':['Is naam ke ek se zyada customer hain. Area brackets mein likhein.','इस नाम के कई ग्राहक हैं। इलाका कोष्ठक में लिखें।'],
+  'No saved customer matches this name or number.':['Is naam ya number ka customer nahi mila.','इस नाम या नंबर का ग्राहक नहीं मिला।'],
+  'Check the customer’s cancellation or refusal.':['Customer ka mana karna check karein.','ग्राहक का मना करना जाँचें।'],
+  'Ask for the meal and quantity.':['Meal aur quantity poochhein.','खाना और संख्या पूछें।'],
+  'This reply mentions more than one date.':['Is jawab mein ek se zyada dates hain.','इस जवाब में कई तारीखें हैं।'],
+  'Match this yes to one held order.':['Is haan ko ek held order se milayein.','इस हाँ को किसी एक रोके हुए ऑर्डर से मिलाएँ।'],
+  'Specify one meal and one quantity.':['Ek meal aur ek quantity batayein.','एक खाना और एक संख्या बताएँ।'],
+  'Choose an upcoming order date.':['Aane wali order date chunein.','ऑर्डर के लिए आने वाली तारीख चुनें।'],
+  'Review this correction or instruction manually.':['Yeh badlav khud check karein.','इस बदलाव या निर्देश को खुद जाँचें।'],
+  'This request exceeds available capacity.':['Itne tiffin ki jagah nahi hai.','इतने टिफिन की जगह नहीं है।'],
+  'Check whether this is an order request.':['Check karein ki yeh order hai.','जाँचें कि यह ऑर्डर है या नहीं।'],
+  'These replies no longer fit the available capacity. Review the excerpt again.':['Chune hue jawab ek saath fit nahi hote. Kam jawab chunein.','चुने हुए जवाब एक साथ उपलब्ध जगह में नहीं आते। कम जवाब चुनें।'],
+  'The hold changed. Review the excerpt again.':['Held order badal gaya hai. Jawab fir se check karein.','रोका गया ऑर्डर बदल गया है। जवाब फिर से जाँचें।'],
+  'A reply was already imported. Review the excerpt again.':['Ek jawab pehle import hua hai. Excerpt fir se check karein.','एक जवाब पहले आयात हो चुका है। संदेश फिर से जाँचें।'],
+  'This reply is already in the list or was imported.':['Yeh jawab list mein hai ya pehle import hua hai.','यह जवाब सूची में है या पहले आयात हो चुका है।'],
+  'This customer has conflicting replies.':['Is customer ke jawab alag-alag hain.','इस ग्राहक के जवाब एक दूसरे से मेल नहीं खाते।'],
+  'Paste a shorter WhatsApp excerpt.':['Chhota WhatsApp excerpt paste karein.','व्हाट्सऐप का छोटा हिस्सा पेस्ट करें।'],
+  'Paste no more than 40 WhatsApp lines.':['WhatsApp ki 40 lines tak paste karein.','व्हाट्सऐप की अधिकतम 40 पंक्तियाँ पेस्ट करें।'],
+  'Group announcement':['Group announcement','ग्रुप की सूचना'],'Announcement message':['Announcement message','सूचना का संदेश'],
+  'Edit the message before saving.':['Save se pehle message check karein.','सेव करने से पहले संदेश देखें।'],
+  'Date mentioned: {0}.':['Date: {0}.','बताई गई तारीख: {0}।'],'Reply by {0}.':['{0} tak jawab dein.','{0} तक जवाब दें।'],
+  'Check the dates in this message.':['Message ki dates check karein.','संदेश की तारीखें जाँचें।'],
+  'Save draft':['Draft save karein','संदेश सेव करें'],'Draft saved':['Draft save ho gaya','संदेश सेव हो गया'],
+  'Open WhatsApp':['WhatsApp kholein','व्हाट्सऐप खोलें'],'WhatsApp opened':['WhatsApp khola','व्हाट्सऐप खोला'],
+  'Choose the group in WhatsApp to send.':['Bhejne ke liye WhatsApp mein group chunein.','भेजने के लिए व्हाट्सऐप में ग्रुप चुनें।'],
+  'Enter a WhatsApp draft of up to 2,000 characters.':['2,000 characters tak ka message likhein.','अधिकतम 2,000 अक्षरों का संदेश लिखें।'],
+  'Copy':['Copy','कॉपी करें'],'Copied':['Copy ho gaya','कॉपी हो गया'],
+  'Select and copy the message manually.':['Message select karke copy karein.','संदेश चुनकर कॉपी करें।'],
+  'Payment reminders':['Payment reminders','भुगतान की याद दिलाएँ'],'Closed billing month':['Band billing month','पूरा हो चुका बिलिंग महीना'],
+  'No unpaid bills for this month.':['Is mahine ka koi bill baaki nahi hai.','इस महीने का कोई बिल बाकी नहीं है।'],
+  'Choose a closed billing month.':['Poora ho chuka billing month chunein.','पूरा हो चुका बिलिंग महीना चुनें।'],
+  'Choose a customer to preview their reminder.':['Reminder dekhne ke liye customer chunein.','याद दिलाने वाला संदेश देखने के लिए ग्राहक चुनें।'],
+  'Reminder message':['Reminder message','याद दिलाने वाला संदेश'],'Open reminder':['Reminder kholein','याद दिलाने वाला संदेश खोलें'],
+  'Copy reminder':['Reminder copy karein','याद दिलाने वाला संदेश कॉपी करें'],
+  'Add number':['Number jodein','नंबर जोड़ें'],'Edit number':['Number badlein','नंबर बदलें'],
+  'WhatsApp phone number':['WhatsApp number','व्हाट्सऐप नंबर'],'Save number':['Number save karein','नंबर सेव करें'],
+  'Customer number updated.':['Customer ka number update ho gaya.','ग्राहक का नंबर बदल गया।'],
+  'Enter an Indian mobile number or a number with its country code.':['Indian mobile number ya country code ke saath number likhein.','भारतीय मोबाइल नंबर या देश कोड के साथ नंबर लिखें।'],
+  'This number already belongs to another customer.':['Yeh number kisi aur customer ka hai.','यह नंबर किसी दूसरे ग्राहक का है।'],
+  'Hold {0} of {1} ({2} short)':['{1} mein se {0} hold karein ({2} kam)','{1} में से {0} रोकें ({2} कम)'],
+  'Only {0} of {1} fit. Choose a smaller hold or change the date.':['{1} mein se sirf {0} ki jagah hai. Kam quantity ya doosri date chunein.','{1} में से सिर्फ़ {0} की जगह है। कम संख्या या दूसरी तारीख चुनें।'],
+  'What should I do for {0}?':['{0} ke liye kya karna hai?','{0} के लिए क्या करना है?'],
   'Profile & Settings':['Profile & Settings','प्रोफ़ाइल और सेटिंग्स'],'Back':['Back','वापस'],
   'Your kitchen, your preferences':['Aapki kitchen, aapki settings','आपकी रसोई, आपकी पसंद'],
   'Kitchen Profile':['Kitchen Profile','रसोई की प्रोफ़ाइल'],'Home Kitchen':['Home Kitchen','घर की रसोई'],
@@ -251,8 +309,20 @@ let state=initialize();
 let active='home', homeDay='today', draft=null, dialogue=null, lastReply='', lastInput='', pending=false;
 let speechMode='idle', speechMessage='Mic ready · push to talk';
 let deliveryFilter='all', ordersFromHome=false;
+let dateClarification=[], commandDate=null;
 const selectedDate=()=>active==='home'?(homeDay==='tomorrow'?addDays(today(),1):today()):customDate||(active==='tomorrow'?addDays(today(),1):today());
 const db=()=>state.db;
+function orderGroups(rows){
+  const groups=new Map();
+  for(const row of rows){
+    const key=row.group||row.id;
+    if(!groups.has(key))groups.set(key,[]);
+    groups.get(key).push(row);
+  }
+  return [...groups.values()];
+}
+const orderValue=rows=>rows.reduce((amount,row)=>amount+row.qty*row.price,0);
+const orderSlotsLabel=rows=>rows.map(row=>t('{0} meals at {1}',row.qty,batches[row.batch].time)).join(' · ');
 const actionStyles={
   confirm:['green','check'], accept:['green','check'], deliver:['green','check'], payment:['green','bill'],
   decline:['red','close'], cancel:['red','close'], release:['red','close'],
@@ -311,7 +381,7 @@ function homeView(date){
   const lunch=sum(rows.filter(r=>batches[r.batch].meal==='lunch'));
   const dinner=sum(rows.filter(r=>batches[r.batch].meal==='dinner'));
   const orders=db().records.filter(r=>r.date===date);
-  const count=orders.filter(r=>r.status==='decision').length;
+  const count=orderGroups(orders.filter(r=>r.status==='decision')).length;
   const waiting=new Set(orders.filter(r=>r.status==='reserved').map(r=>r.group)).size;
   const waitingLabel=t(waiting===1?'{0} order waiting for a reply':'{0} orders waiting for a reply',waiting);
   const attention=count?t(count===1?'{0} order needs your attention':'{0} orders need your attention',count):waitingLabel;
@@ -320,11 +390,11 @@ function homeView(date){
 }
 function dashboard(date) {
   const rows=db().records.filter(r=>r.date===date);
-  const decisions=rows.filter(r=>r.status==='decision');
+  const decisions=orderGroups(rows.filter(r=>r.status==='decision'));
   const confirmed=rows.filter(r=>['confirmed','completed'].includes(r.status)&&r.qty>0);
   const reserved=rows.filter(r=>r.status==='reserved');
   const waiting=[...new Set(reserved.map(r=>r.group))];
-  const decision=decisions.length?'<div class="record-list">'+decisions.map(r=>'<article class="order-row"><div class="order-main">'+avatar(person(db(),r.customer))+'<p class="fine order-meta">'+t('{0} meals at {1}',r.qty,batches[r.batch].time)+' · '+money(r.qty*r.price)+'</p></div>'+button('Review','review','primary',r.id)+'</article>').join('')+'</div>':'<p class="empty fine">'+t('No orders need a decision for this date.')+'</p>';
+  const decision=decisions.length?'<div class="record-list">'+decisions.map(group=>'<article class="order-row"><div class="order-main">'+avatar(person(db(),group[0].customer))+'<p class="fine order-meta">'+orderSlotsLabel(group)+' · '+money(orderValue(group))+'</p></div>'+button('Review','review','primary',group[0].id)+'</article>').join('')+'</div>':'<p class="empty fine">'+t('No orders need a decision for this date.')+'</p>';
   const reservations=waiting.map(group=>{
     const list=reserved.filter(r=>r.group===group);
     const lead=list[0];
@@ -377,7 +447,7 @@ function customerList(people=customerMatches()){
     const meals=subscription?t('{0} daily tiffins',qty)+' · '+t(plannedDate===tomorrow?'Tomorrow':'Today'):t('One-off orders');
     const details=subscription?'<dl class="detail-grid"><div><dt>'+t('Plan ends')+'</dt><dd>'+dateLabel(p.end,true)+'</dd></div><div><dt>'+t('Delivery batch')+'</dt><dd>'+t(batches[p.batch]?.name||'Lunch')+' · '+(batches[p.batch]?.time||'')+'</dd></div><div><dt>'+t('Tiffins on {0}',dateLabel(plannedDate))+'</dt><dd>'+qty+'</dd></div></dl>'+(p.end>=today()?button('Change tiffins','customer','primary',p.id):''):
       '<p class="fine">'+t('No daily subscription. Orders are managed individually.')+'</p>';
-    return '<details class="list-disclosure customer-row"><summary><span class="row-info">'+avatar(p)+'<span class="row-secondary">'+esc(meals)+'</span></span><span class="row-side"><span class="pill '+(status==='Active'?'good':status.startsWith('Paused')?'':'neutral')+'">'+t(status)+'</span></span></summary><div class="disclosure-body">'+details+'</div></details>';
+    return '<details class="list-disclosure customer-row"><summary><span class="row-info">'+avatar(p)+'<span class="row-secondary">'+esc(meals)+'</span></span><span class="row-side"><span class="pill '+(status==='Active'?'good':status.startsWith('Paused')?'':'neutral')+'">'+t(status)+'</span></span></summary><div class="disclosure-body">'+details+'<div class="actions">'+button(p.phone?'Edit number':'Add number','customer-phone','outline',p.id)+'</div></div></details>';
   }).join('')+'</div>';
 }
 let billMonth='';
@@ -396,11 +466,26 @@ function billsView() {
     '<div class="billing-total"><small>'+t('Money received')+'</small><strong>'+money(balances.paid)+'</strong></div><div class="billing-total"><small>'+t('Estimated unpaid amount')+'</small><strong>'+money(balances.due)+'</strong></div></div>'+
     section('Customer payments',rows.length?'<p class="fine list-count">'+t('Unpaid balances first')+'</p><div class="record-list payment-list">'+list+'</div>':'<p class="empty fine">'+t('No bills for the selected month.')+'</p>');
 }
-let pasted='';
+let pasted='', importDate='', whatsappExpanded=false;
+const externalButton=(label,url,action,arg='',tone='primary')=>'<a class="btn '+tone+'" target="_blank" rel="noopener noreferrer" href="'+esc(url)+'" data-act="'+action+'" data-arg="'+esc(arg)+'">'+t(label)+'</a>';
+const whatsappFeedback=()=>'<p class="whatsapp-feedback fine" role="status"></p>';
 function messageComposer(){
-  return '<details class="panel-disclosure message-composer"><summary><span>'+icon('inbox')+t('WhatsApp message')+'</span></summary><div class="disclosure-body"><p class="fine">'+t('Paste a customer message to review. No messages are sent automatically.')+'</p><label class="field inbox-input">'+t('Customer message')+'<textarea id="inbox-message" placeholder="'+esc(t('Tomorrow I need 6 lunch tiffins…'))+'">'+esc(pasted)+'</textarea></label><div class="actions">'+button('Review message','paste','primary')+'</div></div></details>';
+  const recent=(db().whatsappDrafts??[]).slice(0,5);
+  const day=new Intl.DateTimeFormat(language()==='Hindi'?'hi-IN':'en-IN',{timeZone:'Asia/Kolkata',day:'numeric',month:'short'});
+  const history=recent.length?'<ul class="whatsapp-history">'+recent.map(entry=>
+    '<li><div class="whatsapp-history-heading"><strong>'+t(entry.opened?'WhatsApp opened':'Draft saved')+'</strong><time datetime="'+esc(entry.createdAt)+'">'+esc(day.format(new Date(entry.createdAt)))+'</time></div>'+
+    '<p class="whatsapp-message">'+esc(entry.message)+'</p><div class="actions">'+externalButton('Open WhatsApp',whatsappLink(entry.message),'whatsapp-open',entry.id,'outline')+
+    button('Copy','whatsapp-copy-history','outline',entry.id)+'</div></li>'
+  ).join('')+'</ul>':'<p class="fine">'+t('No announcements saved yet. Start one with the mic.')+'</p>';
+  return '<details id="whatsapp-panel" class="panel-disclosure message-composer"'+(whatsappExpanded?' open':'')+'><summary><span>'+icon('inbox')+t('WhatsApp')+'</span></summary>'+
+    '<div class="disclosure-body whatsapp-section"><label class="field">'+t('Paste group replies')+'<textarea id="inbox-message" rows="4" maxlength="'+whatsappThreadLimit+'" placeholder="Aarav Mehta: yes">'+esc(pasted)+'</textarea></label>'+
+    '<p class="fine">'+t('Pasted replies stay on this device.')+'</p><label class="field">'+t('Order date when the reply gives none')+'<input type="date" id="whatsapp-import-date" min="'+today()+'" value="'+esc(importDate||selectedDate())+'"></label>'+
+    '<div class="actions">'+button('Review replies','paste','primary')+'</div>'+whatsappFeedback()+
+    '<div class="whatsapp-recent"><h3>'+t('Recent drafts')+'</h3>'+history+'</div></div></details>';
 }
 function historySummary(before,after){
+  if(after.whatsappDrafts?.[0]?.id!==before.whatsappDrafts?.[0]?.id)return t('Draft saved');
+  if((after.whatsappImportKeys?.length??0)>(before.whatsappImportKeys?.length??0))return t('WhatsApp replies applied');
   if(after.payments.length>before.payments.length){
     const amount=after.payments.slice(before.payments.length).reduce((total,payment)=>total+payment.amount,0);
     return t('Payment recorded · {0}',money(amount));
@@ -492,7 +577,7 @@ async function resetDemo(){
       return next;
     };
     state=navigator.locks?await navigator.locks.request('chalao-workspace-write',run):run();
-    clearDraft();homeDay='today';customDate='';billMonth='';customerQuery='';pasted='';deliveryFilter='all';
+    clearDraft();homeDay='today';customDate='';billMonth='';customerQuery='';pasted='';importDate='';whatsappExpanded=false;deliveryFilter='all';
     transcript.value='';$('#type-panel').open=false;
     settingsNotice='Demo data reset. Your profile and preferences are unchanged.';
     settingsError=false;resetArmed=false;
@@ -502,8 +587,8 @@ async function resetDemo(){
     resetPending=false;render();$('#settings-notice')?.scrollIntoView({block:'nearest'});$('#settings-notice')?.focus({preventScroll:true});
   }
 }
-function announce(title,text,{speak=true,error=false,choices=[],summary='',controls=true,field='',saved=false,notice=false,note='',preview='',customerPrompt=false}={}) {
-  dialogue={title,text,error,choices,summary,controls,field,saved,notice,note,preview,customerPrompt};
+function announce(title,text,{speak=true,error=false,choices=[],summary='',controls=true,field='',saved=false,notice=false,note='',preview='',customerPrompt=false,primary='Confirm change',extraAction=''}={}) {
+  dialogue={title,text,error,choices,summary,controls,field,saved,notice,note,preview,customerPrompt,primary,extraAction};
   lastReply=resolve(text);
   renderAssistant();
   updateSpeechUI();
@@ -516,16 +601,16 @@ function renderAssistant() {
   if(active==='settings'){main.dataset.flow='idle';$('#assistant').innerHTML='';return;}
   main.dataset.flow=draft||dialogue&&!dialogue.saved&&!dialogue.notice?'active':speechMode==='listening'||speechMode==='busy'?'active':'idle';
   if(!dialogue){$('#assistant').innerHTML='';return;}
-  const {title,text,error,choices,summary,controls,field,saved,notice,note,preview}=dialogue;
+  const {title,text,error,choices,summary,controls,field,saved,notice,note,preview,primary,extraAction}=dialogue;
   const choiceList=resolve(choices), detail=resolve(summary);
-  const ready=!!draft?.ready, editing=draft&&!['decision','status','delivery','payment'].includes(draft.kind)&&!ready;
-  const edit= draft&&draft.kind!=='delivery'&&draft.kind!=='decision'&&(ready||editing)&&field!=='all'?button('Edit details','edit-details','outline'):'';
+  const ready=!!draft?.ready, editing=draft&&isCommand(draft.kind)&&!ready;
+  const edit=draft&&(editing||(ready&&(isCommand(draft.kind)||['payment','status'].includes(draft.kind))))&&field!=='all'?button('Edit details','edit-details','outline'):'';
   const helpers=controls?button('Replay','replay','outline')+button('Edit transcript','edit','outline'):'';
   const more=ready?detail+'<div class="actions">'+edit+helpers+'</div>':'<div class="actions">'+edit+helpers+'</div>';
   const details=(ready?(detail||edit||helpers):(edit||helpers))?'<details class="assistant-details"><summary>'+t('View details')+'</summary><div class="details-body">'+more+'</div></details>':'';
   if(saved||notice){
     $('#assistant').innerHTML='<div class="assistant-card saved-banner '+(saved?'is-saved':'')+'" role="status"><div><h2>'+esc(resolve(title))+'</h2><p>'+esc(resolve(text))+'</p></div>'+
-      (saved&&state.history.length?button('Undo','undo','outline'):'')+button(icon('close')+'<span class="sr-only">'+t('Close')+'</span>','dismiss','close-banner')+'</div>';
+      resolve(extraAction)+(saved&&state.history.length?button('Undo','undo','outline'):'')+button(icon('close')+'<span class="sr-only">'+t('Close')+'</span>','dismiss','close-banner')+'</div>';
     return;
   }
   $('#assistant').innerHTML='<div class="assistant-card '+(error?'app-error':'')+(ready?' confirmation-card':'')+'"><h2 tabindex="-1">'+esc(resolve(title))+'</h2>'+
@@ -533,8 +618,8 @@ function renderAssistant() {
     (note?'<p class="confirmation-note">'+esc(resolve(note))+'</p>':'')+
     (!ready?detail:'')+(choiceList.length?'<div class="button-row">'+choiceList.join('')+'</div>':'')+
     (editing&&field?fields(field):'')+
-    (ready?'<div class="actions confirmation-actions">'+button('Confirm change','confirm','primary')+button('Cancel','cancel','outline')+'</div>':
-      '<div class="actions">'+(draft?button('Cancel','cancel','subtle'):button('Close','dismiss','subtle'))+'</div>')+
+    (ready?'<div class="actions confirmation-actions">'+button(primary,'confirm','primary')+resolve(extraAction)+button('Cancel','cancel','outline')+'</div>':
+      '<div class="actions">'+resolve(extraAction)+(draft?button('Cancel','cancel','subtle'):button('Close','dismiss','subtle'))+'</div>')+
     details+'</div>';
 }
 const option=(val,label,selected)=>'<option value="'+val+'" '+(val===selected?'selected':'')+'>'+esc(t(label))+'</option>';
@@ -573,10 +658,10 @@ function changePreview(customer,locality,date,metrics,detail='') {
     metrics.map(([label,value])=>'<div><dt>'+esc(t(label))+'</dt><dd>'+esc(value)+'</dd></div>').join('')+'</dl>'+
     (detail?'<p>'+esc(detail)+'</p>':'')+'</div>';
 }
-function ready(title,text,summary,note='',preview='') {
+function ready(title,text,summary,note='',preview='',options={}) {
   draft.ready=true;
   draft.expected=state.version;
-  announce(title,text,{summary,note,preview});
+  announce(title,text,{summary,note,preview,...options});
 }
 function refresh(voice=true) {
   if (!draft) return;
@@ -586,6 +671,7 @@ function refresh(voice=true) {
     const dates=draft.dateOptions;
     return show('Delivery date',dateQuestion(dates),{choices:()=>dates.map(date=>button(dateLabel(date,true),'pick-date','choice outline',date)),field:'date'});
   }
+  if(draft.kind==='revision'&&draft.scopeConflict&&!draft.scope)return show('How often?',l('One day or every day until month-end?'),{choices:()=>[button('One day','scope','choice outline','once'),button('Through month-end','scope','choice outline','recurring')]});
   if (draft.kind==='revision' && !draft.customer) {
     const ids=draft.candidates?.length?draft.candidates:db().customers.filter(p=>p.end).map(p=>p.id);
     return show('Choose a customer',l(ids.length===2&&ids.every(id=>person(db(),id)?.name.endsWith(' Sharma'))?'Which Sharma ji?':'Which daily tiffin customer?'),{customerPrompt:true,...(ids.length<=4?{choices:()=>customerChoices(ids)}:{field:'customer'})});
@@ -624,18 +710,21 @@ function refresh(voice=true) {
       return show('No space for this order',l('Try a different date or meal.'),{choices,field:'date',error:true});
     }
     draft.options=options;
+    const max=options.at(-1);
+    const shortfall=sum(max)<draft.qty;
     const preferred=draft.selected==='partial'?options[0]:options.at(-1);
-    if(draft.selected || (draft.kind==='order' && options.length===1 && sum(preferred)===draft.qty)){
+    if(!shortfall&&(draft.selected || (draft.kind==='order' && options.length===1 && sum(preferred)===draft.qty))){
       draft.plan=preferred;
     } else {
-      const max=options.at(-1);
-      const spoken=l('Up to {0} meals are available: {1}. Which option?',sum(max),()=>max.map(slot=>t('{0} meals at {1}',slot.qty,batches[slot.batch].time)).join(t(' and ')));
+      const spoken=shortfall?l('Only {0} of {1} fit. Choose a smaller hold or change the date.',sum(max),draft.qty):
+        l('Up to {0} meals are available: {1}. Which option?',sum(max),()=>max.map(slot=>t('{0} meals at {1}',slot.qty,batches[slot.batch].time)).join(t(' and ')));
       const choices=()=>options.map((plan,i)=>{
         const kind=sum(plan)<draft.qty?'Partial plan':plan.length>1?'Full split':'Full plan';
-        const label=t(sum(plan)<draft.qty?'{0} meals only':'All {0} meals',sum(plan));
+        const count=sum(plan);
+        const label=shortfall?t('Hold {0} of {1} ({2} short)',count,draft.qty,draft.qty-count):t(count<draft.qty?'{0} meals only':'All {0} meals',count);
         return '<button type="button" class="btn choice plan-choice outline" data-act="plan" data-arg="'+i+'" aria-label="'+esc(label+' · '+t(kind))+'"><strong>'+label+'</strong><small>'+plan.map(s=>t('{0} meals at {1}',s.qty,batches[s.batch].time)).join(' · ')+'</small>'+icon('arrow')+'</button>';
       });
-      return show('Can you take this order?',spoken,{choices});
+      return show('Can you take this order?',spoken,{choices,field:shortfall?'date':''});
     }
   }
   if(!draft.customer)return show('Choose a customer',l('Which customer?'),{customerPrompt:true,...(draft.candidates?.length&&draft.candidates.length<=4?{choices:()=>customerChoices(draft.candidates)}:{field:'customer'})});
@@ -759,7 +848,7 @@ function startSpeech() {
 let parseVersion=0;
 function clearDraft(){
   parseVersion++;
-  pending=false;draft=null;dialogue=null;
+  pending=false;draft=null;dialogue=null;dateClarification=[];commandDate=null;
   if(recognition){const current=recognition;recognition=null;current.abort();}
   if(talking){speechToken++;talking=false;synth?.cancel();}
   idle();
@@ -770,7 +859,14 @@ async function handle(raw,signal={}) {
   if(!raw.trim())return;
   lastInput=raw;
   const date=today();
-  const p=parseLocal(raw,db().customers,date);
+  const special=whatsappIntent(raw);
+  if(special&&!pending){
+    clearDraft();
+    if(special.kind==='announcement')showAnnouncement(special,date);
+    else {draft={kind:'reminders',month:lastClosedMonth(date)};showReminders();}
+    return;
+  }
+  let p=parseLocal(raw,db().customers,date);
   const questionable=signal.voice && signal.confidence!==null && signal.confidence!==undefined && signal.confidence>0 && signal.confidence<0.55;
   if(p.kind==='cancel'){clearDraft();announce(l('Draft discarded'),l('Your change was cancelled.'),{controls:false,notice:true,speak:false});return;}
   if(p.kind==='undo'&&!questionable){await commit({kind:'undo'});return;}
@@ -781,9 +877,13 @@ async function handle(raw,signal={}) {
     else setSpeech('error','Nothing to confirm');
     return;
   }
-  if(draft && ['delivery','payment'].includes(draft.kind))return;
+  if(draft && ['delivery','payment','whatsapp-draft','whatsapp-import','reminders','customer-phone'].includes(draft.kind))return;
   if(draft?.ready && ['decision','status'].includes(draft.kind))return;
   if(pending)return;
+  if(!draft&&dateClarification.length&&p.date&&(!p.kind||p.kind==='capacity')&&!p.qty&&!p.meal){
+    selectStandaloneDate(p.date);return;
+  }
+  if(!draft&&commandDate&&!p.date&&!p.dateConflict)p={...p,date:commandDate};
   if(draft&&!draft.ready&&document.querySelector('[data-field]'))pullFields();
   const prior=draft?.ready;
   let parsed=p;
@@ -802,15 +902,20 @@ async function handle(raw,signal={}) {
   const mayReplace=!customerReply&&isCommand(parsed.kind);
   const isNew=!draft || (mayReplace&&!parsed.correction && (prior||draft.kind!==parsed.kind));
   if(isNew && !isCommand(parsed.kind)) {
-    if(parsed.dateConflict){announce(l('Delivery date'),dateQuestion(parsed.dateOptions));return;}
+    if(parsed.dateConflict){
+      dateClarification=parsed.dateOptions;commandDate=null;
+      announce(l('Delivery date'),dateQuestion(dateClarification),{choices:()=>dateClarification.map(day=>button(dateLabel(day,true),'standalone-date','choice outline',day)),controls:false});return;
+    }
+    if(parsed.scopeConflict){announce(l('How often?'),l('One day or every day until month-end?'));return;}
     const message=l('Try “Can we make 20 extra lunch meals tomorrow?” or “Reduce Sharma ji’s daily tiffins by two from tomorrow.”');
     announce(l('Check the command'),message,{speak:false,error:true});return;
   }
-  if(isNew)draft=newDraft(parsed.kind);
+  if(isNew){draft=newDraft(parsed.kind);dateClarification=[];commandDate=null;}
   const d=draft;
   d.ready=false;
   if(parsed.dateConflict){d.date=null;d.dateOptions=parsed.dateOptions;d.plan=null;d.selected=null;}
   if(parsed.mealConflict){d.meal=null;d.plan=null;d.selected=null;}
+  if(parsed.scopeConflict){d.scope=null;d.scopeConflict=true;}
   const alternativeQuantity=(signal.alternates||[]).some(s=>{
     const quantity=parseLocal(s,db().customers,date).qty;
     return quantity!==null && p.qty!==null && quantity!==p.qty;
@@ -836,16 +941,23 @@ async function handle(raw,signal={}) {
     d.candidates=parsed.candidates.filter(id=>d.kind!=='revision'||person(db(),id)?.end);
     if(d.candidates.length===1)d.customer=d.candidates[0];
     else if(!d.customer||!d.candidates.includes(d.customer))d.customer=null;
-  }else if(d.kind!=='revision' && !d.customer && (parsed.explicitCustomer ||
+  }else if(!parsed.unmatchedLocality && d.kind!=='revision' && !d.customer && (parsed.explicitCustomer ||
     (d.plan && !parsed.kind&&!parsed.correction&&!parsed.qty&&!parsed.date&&!parsed.meal&&/^[\p{L} .'-]{2,52}$/u.test(raw)))) {
     d.customer='new';d.newName=parsed.explicitCustomer||raw.trim();
   }
   refresh();
 }
-async function commit(action) {
+function selectStandaloneDate(date){
+  commandDate=date;dateClarification=[];
+  announce(l('Delivery date'),l('What should I do for {0}?',()=>dateLabel(date,true)),{controls:false});
+}
+function writeAction(action){
   const run=()=>transact(action);
+  return navigator.locks?navigator.locks.request('chalao-workspace-write',run):run();
+}
+async function commit(action) {
   try{
-    state=navigator.locks?await navigator.locks.request('chalao-workspace-write',run):run();
+    state=await writeAction(action);
     clearDraft();
     if(action.kind==='order'||action.kind==='revision'){
       customDate='';
@@ -853,37 +965,77 @@ async function commit(action) {
       else if(action.date===addDays(today(),1))active='tomorrow';
       else {active='tomorrow';customDate=action.date;}
     }
+    if(action.kind==='whatsapp-draft'||action.kind==='whatsapp-import'){
+      whatsappExpanded=true;
+      if(active==='home'){active=homeDay;customDate='';}
+      if(action.kind==='whatsapp-import'){
+        pasted='';
+        const dates=new Set(action.items.map(item=>item.date));
+        if(dates.size===1){
+          const [date]=dates;
+          active=date===today()?'today':'tomorrow';
+          customDate=date===today()||date===addDays(today(),1)?'':date;
+        }
+      }
+    }
     render();
     const text=action.kind==='undo'?'Last change undone. Linked records restored.':
       action.kind==='order'?'Meals held while waiting for the customer’s reply.':
       action.kind==='revision'?'Daily tiffins, cooking, deliveries and bill estimate updated.':
       action.kind==='delivery'?'Delivery marked complete.':
       action.kind==='payment'?'Payment recorded. The unpaid amount has been updated.':
+      action.kind==='whatsapp-draft'?'Choose the group in WhatsApp to send.':
+      action.kind==='whatsapp-import'?'WhatsApp replies applied':
+      action.kind==='customer-phone'?'Customer number updated.':
       action.status==='confirmed'?'Order confirmed. Cooking counts and bill updated.':'Order closed. Any reserved capacity is available again.';
-    announce(l(action.kind==='undo'?'Change undone':'Saved'),l(text),{saved:true,controls:false,speak:!['delivery','payment'].includes(action.kind)});
+    const title=action.kind==='undo'?'Change undone':action.kind==='whatsapp-draft'?'Draft saved':'Saved';
+    const savedDraftId=action.kind==='whatsapp-draft'?db().whatsappDrafts[0].id:null;
+    const extraAction=action.kind==='whatsapp-draft'?()=>{
+      const entry=db().whatsappDrafts?.find(item=>item.id===savedDraftId);
+      return entry?externalButton('Open WhatsApp',whatsappLink(entry.message),'whatsapp-open',entry.id)+button('Copy','whatsapp-copy-history','outline',entry.id)+whatsappFeedback():'';
+    }:'';
+    announce(l(title),l(text),{saved:true,controls:false,extraAction,speak:!['delivery','payment','customer-phone'].includes(action.kind)});
   }catch(e){
     state=readState();
     if(draft){draft.ready=false;draft.plan=null;draft.selected=null;}
     dialogue=null;
     render();
     if(draft?.kind==='payment'){renderPayment(e.message);return;}
+    if(draft?.kind==='whatsapp-import'){showImportReview(e.message);return;}
+    if(draft?.kind==='whatsapp-draft'){renderAnnouncement(e.message);return;}
+    if(draft?.kind==='customer-phone'){showCustomerPhone(person(db(),draft.customer),e.message);return;}
     announce(l('Review before saving'),e.message,{error:true,choices:[]});
   }
 }
 async function confirm() {
   if(!draft?.ready||pending)return;
-  if($('#whatsapp-draft'))draft.message=$('#whatsapp-draft').value;
-  const current={...draft,kind:['revision','status','delivery','payment'].includes(draft.kind)?draft.kind:'order'};
+  let action;
+  if(draft.kind==='whatsapp-draft'){
+    action={kind:draft.kind,expected:draft.expected,message:draft.message};
+    if(!draft.message.trim()){renderAnnouncement('Enter a WhatsApp draft of up to 2,000 characters.');return;}
+  }else if(draft.kind==='whatsapp-import'){
+    const items=draft.rows.filter(row=>row.kind&&draft.selectedKeys.has(row.key))
+      .map(({key,kind,customer,date,meal,qty,group})=>({key,kind,customer,date,meal,qty,group}));
+    if(!items.length){renderImport('Select at least one reply.');return;}
+    action={kind:draft.kind,expected:draft.expected,items};
+  }else{
+    if($('#whatsapp-draft'))draft.message=$('#whatsapp-draft').value;
+    action={...draft,kind:['revision','status','delivery','payment'].includes(draft.kind)?draft.kind:'order'};
+  }
   draft.ready=false;
   renderAssistant();
-  await commit(current);
+  await commit(action);
 }
+function decisionRows(row){
+  return row.group?db().records.filter(item=>item.group===row.group&&item.status==='decision'):[row];
+}
+const decisionText=rows=>person(db(),rows[0].customer).name+' · '+orderSlotsLabel(rows)+' · '+dateLabel(rows[0].date)+' · '+money(orderValue(rows))+'.';
 function reviewDecision(id) {
   const row=db().records.find(r=>r.id===id);
   if(!row)return;
-  const p=person(db(),row.customer), b=batches[row.batch];
+  const rows=decisionRows(row);
   draft={kind:'decision',id,expected:state.version};
-  announce(l('Review incoming order'),()=>p.name+' · '+t('{0} meals at {1}',row.qty,b.time)+' · '+dateLabel(row.date)+' · '+money(row.qty*row.price)+'.',
+  announce(l('Review incoming order'),()=>decisionText(rows),
     {speak:false,choices:()=>[button('Approve order','decision','primary','confirmed'),button('Decline order','decision','outline','declined')]});
 }
 function reviewDelivery(id) {
@@ -932,6 +1084,124 @@ async function share(group) {
     if(e.name!=='AbortError')announce(l('Share draft'),l('Copy this draft into WhatsApp.'),{speak:false,controls:false,summary:()=>'<textarea aria-label="'+t('Editable WhatsApp draft')+'">'+esc(text)+'</textarea>'});
   }
 }
+function showAnnouncement(intent,date){
+  const formatted=announcementDraft(intent,language(),preferences.kitchenName,date);
+  draft={kind:'whatsapp-draft',message:formatted.message,announcement:intent.type,meta:formatted};
+  renderAnnouncement();
+}
+function announcementNotes(meta){
+  return [
+    meta.date?t('Date mentioned: {0}.',dateLabel(meta.date,true)):'',
+    meta.ambiguous?t('Check the dates in this message.'):'',
+    meta.cutoff?t('Reply by {0}.',meta.cutoff):''
+  ].filter(Boolean).join(' ');
+}
+function renderAnnouncement(error=''){
+  const preview=()=>'<p id="announcement-notes" class="fine">'+esc(announcementNotes(draft.meta))+'</p>'+
+    '<label class="field whatsapp-field">'+t('Announcement message')+'<textarea id="announcement-message" maxlength="2000" rows="6">'+esc(draft.message)+'</textarea></label>'+whatsappFeedback();
+  ready(l('Group announcement'),()=>announcementNotes(draft.meta)||t('Edit the message before saving.'),'',error?l(error):'',preview,
+    {primary:'Save draft',error:Boolean(error),speak:!error,controls:false,extraAction:()=>button('Copy','whatsapp-copy-draft','outline')});
+}
+function showImportReview(error=''){
+  const prior=draft?.kind==='whatsapp-import'?draft.selectedKeys:null;
+  whatsappExpanded=true;
+  const base=today();
+  const date=importDate||selectedDate();
+  try{
+    const rows=parseWhatsAppThread(pasted,db(),base,date);
+    if(!rows.length){
+      render();announce(l('Review replies'),l('Add at least one reply to review.'),{controls:false,error:true,speak:false,extraAction:()=>button('Edit excerpt','edit-import','outline')});return;
+    }
+    const selectedKeys=new Set(rows.filter(row=>row.kind&&(!prior||prior.has(row.key))).map(row=>row.key));
+    draft={kind:'whatsapp-import',rows,selectedKeys};
+    renderImport(error);
+  }catch(e){
+    clearDraft();render();announce(l('Review replies'),l(e.message),{controls:false,error:true,speak:false,extraAction:()=>button('Edit excerpt','edit-import','outline')});
+  }
+}
+function renderImport(error=''){
+  const hasProposals=draft.rows.some(row=>row.kind);
+  const rows=()=>'<ul class="whatsapp-replies">'+draft.rows.map((row,index)=>{
+    const fields=[row.customer?person(db(),row.customer)?.name:row.sender,row.date?dateLabel(row.date,true):'',row.meal?t(row.meal==='lunch'?'Lunch':'Dinner'):'',row.qty?row.qty+' '+t('meals'):''].filter(Boolean);
+    const title=row.kind?t(row.kind==='accept'?'Confirm held order':'Add pending order'):t('Needs review');
+    const rowTitle='<strong>'+esc(title)+'</strong>';
+    const select=row.kind?'<label class="reply-choice"><input type="checkbox" data-import-key="'+row.key+'" aria-describedby="reply-'+index+'" '+(draft.selectedKeys.has(row.key)?'checked':'')+'>'+rowTitle+'</label>':rowTitle;
+    return '<li class="whatsapp-reply">'+select+'<div id="reply-'+index+'"><p class="whatsapp-source">'+esc(row.source)+'</p>'+
+      (fields.length?'<p>'+esc(fields.join(' · '))+'</p>':'')+(row.reason?'<p class="whatsapp-review-note">'+esc(t(row.reason))+'</p>':'')+'</div></li>';
+  }).join('')+'</ul>';
+  const options={speak:false,controls:false,error:Boolean(error),extraAction:()=>button('Edit excerpt','edit-import','outline')};
+  if(hasProposals){
+    const preview=()=>'<p class="fine">'+t('Select the replies you want to apply.')+'</p>'+rows();
+    ready(l('Review replies'),l('Select the replies you want to apply.'),'',error?l(error):'',preview,{...options,primary:'Apply selected replies'});
+  }else announce(l('Review replies'),l('No replies are ready. Check the lines below.'),{...options,summary:rows,note:error?l(error):''});
+}
+function showReminders(error=''){
+  const month=draft.month;
+  const period=()=>new Intl.DateTimeFormat(language()==='Hindi'?'hi-IN':'en-IN',{month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(month+'-01T00:00:00Z'));
+  const entries=()=>unpaidForClosedMonth(db(),month,today());
+  const summary=()=>{
+    const list=entries();
+    const selected=list.find(row=>row.customer.id===draft.recipient);
+    const monthField='<label class="field whatsapp-field">'+t('Closed billing month')+'<input id="reminder-month" type="month" max="'+lastClosedMonth(today())+'" value="'+esc(month)+'"></label>';
+    if(draft.numberFor)return phoneField(person(db(),draft.numberFor));
+    if(!list.length)return monthField+'<p class="empty whatsapp-field">'+t('No unpaid bills for this month.')+'</p>';
+    if(!selected)return monthField+'<ul class="whatsapp-people">'+list.map(({customer,balance})=>
+      '<li>'+button('<strong>'+esc(customer.name)+'</strong><small>'+esc(period()+' · '+money(balance))+'</small>','review-reminder','choice outline',customer.id)+'</li>'
+    ).join('')+'</ul>';
+    const {customer,balance}=selected;
+    const message=reminderMessage(customer,balance,month,language(),preferences.kitchenName);
+    const link=customer.phone?whatsappLink(message,'+'+customer.phone):null;
+    return '<div class="confirmation-preview"><p><strong>'+esc(customer.name)+'</strong> · '+esc(customer.locality)+'</p>'+
+      '<p>'+esc(period()+' · '+money(balance)+(link?' · +'+customer.phone:''))+'</p></div>'+
+      '<label class="field whatsapp-field">'+t('Reminder message')+'<textarea id="reminder-message" readonly rows="5">'+esc(message)+'</textarea></label>'+
+      '<div class="actions">'+(link?externalButton('Open reminder',link,'reminder-open'):button('Add number','customer-phone','primary',customer.id))+
+      button('Copy reminder','whatsapp-copy-reminder','outline')+button('Back','reminder-list','subtle')+'</div>'+whatsappFeedback();
+  };
+  const heading=draft.numberFor?'WhatsApp phone number':'Payment reminders';
+  const message=()=>draft.numberFor?person(db(),draft.numberFor)?.name??'':draft.recipient?period():t('Choose a customer to preview their reminder.');
+  announce(l(heading),message,{speak:false,controls:false,summary,error:Boolean(error),note:error?l(error):''});
+}
+function phoneField(customer){
+  return '<label class="field whatsapp-field">'+t('WhatsApp phone number')+'<input id="customer-whatsapp-phone" type="tel" autocomplete="tel" placeholder="+91" maxlength="30" value="'+esc(customer.phone?'+'+customer.phone:'')+'"></label>'+
+    '<div class="actions">'+button('Save number','save-customer-phone','primary')+(draft.kind==='reminders'?button('Back','reminder-phone-back','outline'):'')+'</div>';
+}
+function showCustomerPhone(customer,error=''){
+  if(draft?.kind==='reminders'){draft.numberFor=customer.id;showReminders(error);}
+  else{
+    draft={kind:'customer-phone',customer:customer.id};
+    announce(l('WhatsApp phone number'),customer.name,{speak:false,controls:false,error:Boolean(error),note:error?l(error):'',summary:()=>phoneField(customer)});
+  }
+  $('#customer-whatsapp-phone')?.focus({preventScroll:true});
+}
+async function saveCustomerPhone(trigger){
+  const editing=draft;
+  const forReminder=draft?.kind==='reminders';
+  const customer=person(db(),forReminder?draft.numberFor:draft?.customer);
+  const input=$('#customer-whatsapp-phone');
+  if(!customer||!input)return;
+  const action={kind:'customer-phone',customer:customer.id,phone:input.value,expected:state.version};
+  trigger.disabled=true;
+  try{
+    if(!forReminder){await commit(action);return;}
+    state=await writeAction(action);
+    if(draft===editing){draft.numberFor=null;showReminders();}
+    else render();
+  }catch(e){if(draft===editing)showCustomerPhone(customer,e.message);}
+  finally{trigger.disabled=false;}
+}
+async function copyWhatsApp(message,target){
+  if(!message)return;
+  const feedback=$('#assistant .whatsapp-feedback')||$('#view .whatsapp-feedback');
+  try{
+    if(!navigator.clipboard?.writeText)throw Error();
+    await navigator.clipboard.writeText(message);
+    if(feedback)feedback.textContent=t('Copied');
+  }catch{
+    const input=target?$(target):null;
+    input?.focus();input?.select();
+    if(feedback)feedback.textContent=t('Select and copy the message manually.');
+  }
+}
 let customDate='';
 $('#command').addEventListener('submit',e=>{e.preventDefault();$('#type-panel').open=false;handle(transcript.value);});
 $('#view').addEventListener('input',e=>{
@@ -939,7 +1209,17 @@ $('#view').addEventListener('input',e=>{
   if(active==='settings'&&['kitchenName','ownerName','area'].includes(e.target.name))profileDraft[e.target.name]=e.target.value;
   if(e.target.id==='customer-search'){customerQuery=e.target.value;const people=customerMatches();$('#customer-count').textContent=t('{0} customers',people.length);$('#customer-list').innerHTML=customerList(people);}
 });
-$('#view').addEventListener('toggle',e=>{if(e.target.id==='profile-details')profileExpanded=e.target.open;},true);
+$('#assistant').addEventListener('input',e=>{
+  if(e.target.id!=='announcement-message'||draft?.kind!=='whatsapp-draft')return;
+  draft.message=e.target.value;
+  draft.meta=announcementDraft({type:draft.announcement,message:draft.message},language(),preferences.kitchenName,today());
+  lastReply=announcementNotes(draft.meta)||t('Edit the message before saving.');
+  $('#announcement-notes').textContent=announcementNotes(draft.meta);
+});
+$('#view').addEventListener('toggle',e=>{
+  if(e.target.id==='profile-details')profileExpanded=e.target.open;
+  if(e.target.id==='whatsapp-panel'&&e.target.isConnected)whatsappExpanded=e.target.open;
+},true);
 $('#view').addEventListener('submit',e=>{
   if(e.target.id!=='profile-form'||active!=='settings')return;
   e.preventDefault();
@@ -949,6 +1229,17 @@ $('#view').addEventListener('submit',e=>{
   render();$('#profile-details > summary')?.focus({preventScroll:true});
 });
 document.addEventListener('change',e=>{
+  if(e.target.id==='whatsapp-import-date'){importDate=validDate(e.target.value)?e.target.value:'';return;}
+  if(e.target.id==='reminder-month'&&draft?.kind==='reminders'){
+    const month=e.target.value;
+    if(!validDate(month+'-01')||month>lastClosedMonth(today())){showReminders('Choose a closed billing month.');return;}
+    draft.month=month;draft.recipient=null;showReminders();return;
+  }
+  if(e.target.dataset?.importKey&&draft?.kind==='whatsapp-import'){
+    const key=e.target.dataset.importKey;
+    if(e.target.checked)draft.selectedKeys.add(key);else draft.selectedKeys.delete(key);
+    return;
+  }
   if(e.target.id==='language'||e.target.id==='profile-language'){
     if(draft&&!draft.ready)pullFields();
     if(draft&&$('#whatsapp-draft'))draft.message=$('#whatsapp-draft').value;
@@ -1002,7 +1293,8 @@ document.addEventListener('click',async e=>{
     if(act==='reset-confirm'){await resetDemo();return;}
     return;
   }
-  if(act==='dismiss'){dialogue=null;renderAssistant();mic.focus({preventScroll:true});return;}
+  if(act==='dismiss'){dialogue=null;dateClarification=[];commandDate=null;renderAssistant();mic.focus({preventScroll:true});return;}
+  if(act==='standalone-date'&&dateClarification.includes(arg)){selectStandaloneDate(arg);return;}
   if(act==='undo'){await commit({kind:'undo'});return;}
   if(act==='home-day'){homeDay=arg;render();$('#heading [aria-pressed="true"]')?.focus({preventScroll:true});return;}
   if(act==='orders-back'){
@@ -1043,16 +1335,38 @@ document.addEventListener('click',async e=>{
   if(act==='review'){reviewDecision(arg);return;}
   if(act==='decision'&&draft?.kind==='decision'){
     const {id}=draft;
-    draft={kind:'status',id,status:arg};
     const row=db().records.find(r=>r.id===id);
-    if(row)ready(l('Confirm order decision'),()=>person(db(),row.customer).name+' · '+t('{0} meals at {1}',row.qty,batches[row.batch].time)+' · '+dateLabel(row.date)+'. '+money(row.qty*row.price)+'. '+t(arg==='confirmed'?'Approve this order?':'Decline this order?'),'');
+    if(row){
+      const rows=decisionRows(row);
+      draft={kind:'status',id:row.group||id,reviewId:id,group:Boolean(row.group),status:arg};
+      ready(l('Confirm order decision'),()=>decisionText(rows)+' '+t(arg==='confirmed'?'Approve this order?':'Decline this order?'),'');
+    }
     return;
   }
   if(['accept','decline','release'].includes(act)){
     await commit({kind:'status',id:arg,group:true,status:act==='accept'?'confirmed':'declined'});return;
   }
   if(act==='share'){await share(arg);return;}
-  if(act==='paste'){await handle(pasted);return;}
+  if(act==='paste'){showImportReview();return;}
+  if(act==='edit-import'){
+    clearDraft();whatsappExpanded=true;render();$('#inbox-message')?.focus();return;
+  }
+  if(act==='whatsapp-open'){
+    try{state=await writeAction({kind:'whatsapp-opened',id:arg});render();}catch{}
+    return;
+  }
+  if(act==='whatsapp-copy-history'){await copyWhatsApp(db().whatsappDrafts?.find(entry=>entry.id===arg)?.message);return;}
+  if(act==='whatsapp-copy-draft'){await copyWhatsApp(draft?.message,'#announcement-message');return;}
+  if(act==='whatsapp-copy-reminder'){await copyWhatsApp($('#reminder-message')?.value,'#reminder-message');return;}
+  if(act==='reminder-open')return;
+  if(act==='review-reminder'&&draft?.kind==='reminders'){draft.recipient=arg;showReminders();return;}
+  if(act==='reminder-list'&&draft?.kind==='reminders'){draft.recipient=null;showReminders();return;}
+  if(act==='reminder-phone-back'&&draft?.kind==='reminders'){draft.numberFor=null;showReminders();return;}
+  if(act==='customer-phone'){
+    const customer=person(db(),arg);
+    if(customer)showCustomerPhone(customer);return;
+  }
+  if(act==='save-customer-phone'&&['reminders','customer-phone'].includes(draft?.kind)){await saveCustomerPhone(trigger);return;}
   if(act==='customer'){
     draft=newDraft('revision',{customer:arg,meal:'lunch',date:addDays(today(),1)});
     refresh(false);return;
@@ -1060,7 +1374,7 @@ document.addEventListener('click',async e=>{
   if(!draft)return;
   if(act==='edit-details'){
     if(draft.kind==='payment'){draft.ready=false;renderPayment();return;}
-    if(draft.kind==='status'){reviewDecision(draft.id);return;}
+    if(draft.kind==='status'){reviewDecision(draft.reviewId||draft.id);return;}
     if($('#whatsapp-draft'))draft.message=$('#whatsapp-draft').value;
     draft.ready=false;announce(l('Edit proposed action'),l('Review your changes when ready.'),{speak:false,field:'all'});return;
   }

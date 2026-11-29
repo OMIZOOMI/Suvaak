@@ -11,6 +11,23 @@ export const addDays = (date, days) => {
   return value.toISOString().slice(0,10);
 };
 export const monthEnd = date => new Date(Date.UTC(+date.slice(0,4), +date.slice(5,7), 0)).toISOString().slice(0,10);
+export const lastClosedMonth = date => addDays(date.slice(0,7)+'-01',-1).slice(0,7);
+export function newId(cryptoApi=globalThis.crypto) {
+  if(typeof cryptoApi.randomUUID==='function')return cryptoApi.randomUUID();
+  const bytes=cryptoApi.getRandomValues(new Uint8Array(16));
+  bytes[6]=(bytes[6]&15)|64;
+  bytes[8]=(bytes[8]&63)|128;
+  const hex=Array.from(bytes,byte=>byte.toString(16).padStart(2,'0')).join('');
+  return [hex.slice(0,8),hex.slice(8,12),hex.slice(12,16),hex.slice(16,20),hex.slice(20)].join('-');
+}
+export function normalizePhone(value) {
+  const text=String(value??'').trim().replace(/[०-९]/g,c=>String(c.charCodeAt(0)-2406));
+  if(!/^\+?[\d\s()-]+$/.test(text))return null;
+  const digits=text.replace(/\D/g,'');
+  if(!text.startsWith('+')&&/^[6-9]\d{9}$/.test(digits))return '91'+digits;
+  if((text.startsWith('+')&&/^[1-9]\d{7,14}$/.test(digits))||/^91[6-9]\d{9}$/.test(digits))return digits;
+  return null;
+}
 export const pretty = (date, long=false) => new Intl.DateTimeFormat('en-IN', {timeZone:'UTC', weekday:long?'long':'short', day:'numeric', month:long?'long':'short'}).format(new Date(date+'T00:00:00Z'));
 export const validDate = value => {
   if (typeof value !== 'string' || !/^\d{4}-\d\d-\d\d$/.test(value)) return false;
@@ -46,6 +63,9 @@ export function seed(date=today()) {
   add('draft1','g3',date,'early',6,'decision');
   add('draft2','g4',date,'dinner',4,'decision');
   add('draft3','g5',date,'late',8,'decision');
+  const closedDay=addDays(date.slice(0,7)+'-01',-1);
+  add('closed-lunch-s0','s0',closedDay,'early',4,'completed');
+  add('closed-lunch-s1','s1',closedDay,'early',4,'completed');
   return {customers:[...subscribers,...people], records, payments:subscribers.map((p,i)=>({customer:p.id,date:date.slice(0,7)+'-01',amount:i%2?3000:4500}))};
 }
 export const person = (db,id) => db.customers.find(p=>p.id===id);
@@ -74,6 +94,41 @@ export function plans(db,date,meal,qty,preferred) {
   }).filter(slot=>slot.qty>0);
   if (!combined.length) return [];
   return combined.length>1 ? [[combined[0]],combined] : [combined];
+}
+export function pendingOrderPlan(db,date,meal,qty,preferred) {
+  const plan=[];
+  let remaining=qty;
+  for(const [batch,slot] of Object.entries(batches)){
+    if(slot.meal!==meal||(preferred&&batch!==preferred))continue;
+    const queued=db.records.filter(row=>row.date===date&&row.batch===batch&&row.status==='decision').reduce((n,row)=>n+row.qty,0);
+    const amount=Math.min(remaining,Math.max(0,counters(db,date,batch).free-queued));
+    if(amount>0)plan.push({batch,qty:amount});
+    remaining-=amount;
+  }
+  return remaining===0?plan:null;
+}
+
+function importWhatsApp(next,items,minDate) {
+  if(!Array.isArray(items)||!items.length||items.length>40)throw Error('Select at least one reply.');
+  const keys=new Set(next.whatsappImportKeys??[]);
+  for(const item of items){
+    const {key,kind,customer,date,meal,qty,preferred,group}=item;
+    if(!/^[0-9a-f]{16}$/.test(key)||keys.has(key))throw Error('A reply was already imported. Review the excerpt again.');
+    if(!person(next,customer)||!validDate(date)||date<minDate||!['lunch','dinner'].includes(meal)||!Number.isSafeInteger(qty)||qty<=0)throw Error('Review the customer, date and quantity before importing.');
+    if(kind==='accept'){
+      const held=next.records.filter(row=>row.group&&row.group===group);
+      if(!held.length||held.some(row=>row.status!=='reserved'||row.customer!==customer||row.date!==date||batches[row.batch].meal!==meal)||held.reduce((n,row)=>n+row.qty,0)!==qty)throw Error('The hold changed. Review the excerpt again.');
+      if(held.some(row=>counters(next,date,row.batch).free<0))throw Error('These replies no longer fit the available capacity. Review the excerpt again.');
+      held.forEach(row=>{row.status='confirmed';});
+    }else if(kind==='request'){
+      const plan=pendingOrderPlan(next,date,meal,qty,preferred);
+      if(!plan)throw Error('These replies no longer fit the available capacity. Review the excerpt again.');
+      const pendingGroup=newId();
+      for(const slot of plan)next.records.push({id:newId(),group:pendingGroup,customer,date,...slot,price:batches[slot.batch].price,status:'decision'});
+    }else throw Error('Review the reply before importing.');
+    keys.add(key);
+  }
+  next.whatsappImportKeys=[...keys];
 }
 export function revision(db,draft,minDate=today()) {
   const p = person(db,draft.customer);
@@ -109,14 +164,14 @@ export function apply(db,action,minDate=today()) {
     if (!validDate(action.date) || action.date<minDate || !Array.isArray(action.plan) || !action.plan.length) throw Error('Choose an upcoming date and an available plan.');
     let customer = person(next,action.customer);
     if (!customer && action.newName?.trim()) {
-      customer = {id:crypto.randomUUID(),name:action.newName.trim(),locality:'One-off customer'};
+      customer = {id:newId(),name:action.newName.trim(),locality:'One-off customer'};
       next.customers.push(customer);
     }
     if (!customer) throw Error('Choose a customer.');
-    const group=crypto.randomUUID();
+    const group=newId();
     for (const {batch,qty} of action.plan) {
       if (!Object.hasOwn(batches,batch) || !Number.isSafeInteger(qty) || qty<=0 || qty>counters(next,action.date,batch).free) throw Error('Capacity changed. Review the current available plans.');
-      next.records.push({id:crypto.randomUUID(),group,customer:customer.id,date:action.date,batch,qty,price:batches[batch].price,status:'reserved',message:action.message});
+      next.records.push({id:newId(),group,customer:customer.id,date:action.date,batch,qty,price:batches[batch].price,status:'reserved',message:action.message});
     }
   } else if (action.kind==='status') {
     if (!['confirmed','declined'].includes(action.status)) throw Error('Choose a valid order status.');
@@ -130,6 +185,22 @@ export function apply(db,action,minDate=today()) {
     } else {
       rows.forEach(row=>row.status='declined');
     }
+  } else if(action.kind==='whatsapp-import') {
+    importWhatsApp(next,action.items,minDate);
+  } else if(action.kind==='whatsapp-draft') {
+    const message=action.message?.trim();
+    if(!message||message.length>2000)throw Error('Enter a WhatsApp draft of up to 2,000 characters.');
+    next.whatsappDrafts=[{id:newId(),message,createdAt:new Date().toISOString(),opened:false},...(next.whatsappDrafts??[])].slice(0,20);
+  } else if(action.kind==='whatsapp-opened') {
+    const draft=next.whatsappDrafts?.find(entry=>entry.id===action.id);
+    if(draft)draft.opened=true;
+  } else if(action.kind==='customer-phone') {
+    const customer=person(next,action.customer);
+    const phone=normalizePhone(action.phone);
+    if(!customer||(action.phone?.trim()&&!phone))throw Error('Enter an Indian mobile number or a number with its country code.');
+    if(phone&&next.customers.some(p=>p.id!==customer.id&&p.phone===phone))throw Error('This number already belongs to another customer.');
+    if(phone)customer.phone=phone;
+    else delete customer.phone;
   } else throw Error('Unsupported action.');
   return next;
 }
@@ -144,7 +215,7 @@ export function transact(action,storage=localStorage) {
   if (action.kind==='undo' && !current.history.length) throw Error('No committed changes to undo.');
   const state=action.kind==='undo'
     ? {db:current.history.at(-1),history:current.history.slice(0,-1),version:current.version+1}
-    : {db:apply(current.db,action),history:[...current.history.slice(-14),current.db],version:current.version+1};
+    : {db:apply(current.db,action),history:action.kind==='whatsapp-opened'?current.history:[...current.history.slice(-14),current.db],version:current.version+1};
   storage.setItem(storageKey,JSON.stringify(state));
   return state;
 }

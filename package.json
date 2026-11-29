@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "node --env-file-if-exists=.env src/dev.mjs",
     "build": "node src/build.mjs",
-    "test": "node --test test/chalao.test.mjs"
+    "test": "node --test test/*.test.mjs"
   },
-  "engines": {"node": ">=22"}
+  "engines": {"node": ">=22.9"}
 }

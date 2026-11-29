@@ -98,11 +98,23 @@ test('two relative delivery dates stay unresolved until the user chooses one',()
 });
 
 test('confirmation phrases never yield a quantity',()=>{
- for(const text of ['Haan, confirm kar do','confirm kar do','yes confirm','हाँ, कन्फर्म कर दो']){
+ for(const text of ['Haan, confirm kar do','confirm kar do','yes confirm','yes confirm?','हाँ, कन्फर्म कर दो','हाँ, पक्का कर दो']){
    const result=parseLocal(text,seed(date).customers,date);
    assert.equal(result.kind,'confirm');
    assert.equal(result.qty,null);
  }
+});
+
+test('locality matching uses complete sector numbers and conflicting scope stays unresolved',()=>{
+  const customers=seed(date).customers;
+  const area=parseLocal('Sector 140 wale',customers,date);
+  assert.deepEqual(area.candidates,[]);
+  assert.equal(area.unmatchedLocality,true);
+  assert.equal(canUseLocal(area,{kind:'revision'}),true);
+  const command=parseLocal('Sharma ji ke sirf kal se roz do tiffin kam',customers,date);
+  assert.equal(command.kind,'revision');
+  assert.equal(command.scopeConflict,true);
+  assert.equal(command.scope,null);
 });
 
 test('local parsing handles complete commands and recognized replies, with fallback for unresolved language',()=>{
@@ -172,7 +184,7 @@ test('client command controls run both scenarios from review through persisted u
     fetch:async(path)=>{if(path==='/api/parse')parseCalls.push(path);return {ok:false};},AbortSignal,console
   });
   let scripts='';
-  for(const file of ['model','parse','app']){
+  for(const file of ['model','parse','whatsapp','app']){
     scripts+='\n'+(await readFile(new URL('../public/'+file+'.mjs',import.meta.url),'utf8')).replace(/^import .*\n/gm,'').replace(/^export /gm,'');
   }
   vm.runInContext(scripts,context);
@@ -211,7 +223,7 @@ test('client command controls run both scenarios from review through persisted u
   await click('review-orders');
   assert.match(stub('#view').innerHTML,/New orders/);
   assert.ok(stub('#view').innerHTML.indexOf('New orders')<stub('#view').innerHTML.indexOf('Cooking'));
-  assert.match(stub('#view').innerHTML,/<details class="panel-disclosure message-composer">/);
+  assert.match(stub('#view').innerHTML,/<details id="whatsapp-panel" class="panel-disclosure message-composer">/);
   assert.match(stub('#view').innerHTML,/<details class="panel-disclosure"><summary>/);
   await click('nav','customers');
   assert.match(stub('#view').innerHTML,/id="customer-search"/);
@@ -319,6 +331,80 @@ test('client command controls run both scenarios from review through persisted u
   assert.equal(bill(readState(browserStorage).db,'s0',month).balance,balance);
   await send('Undo that');
   assert.equal(readState(browserStorage).db.records.find(row=>row.id==='e0').status,'confirmed');
+
+  // Restore the seeded slot capacity before checking the 25-of-20 shortfall.
+  await click('undo');
+  await click('undo');
+  await click('nav','home');
+  await send('Kal ya parson');
+  assert.match(stub('#assistant').innerHTML,/standalone-date/);
+  await send('Kal');
+  assert.match(stub('#assistant').innerHTML,/ke liye kya karna hai/);
+  await send('25 lunch chahiye');
+  await send('full');
+  assert.match(stub('#assistant').innerHTML,/25 mein se 20 hold karein \(5 kam\)/);
+  assert.doesNotMatch(stub('#assistant').innerHTML,/data-act="confirm"/);
+  await click('plan','1');
+  await send('Aarav Mehta');
+  assert.match(stub('#assistant').innerHTML,/data-act="confirm"/);
+  await click('cancel');
+  await send('Sharma ji ke sirf kal se roz do tiffin kam');
+  assert.match(stub('#assistant').innerHTML,/Sirf ek din, ya mahine ke aakhir tak roz/);
+  await click('scope','once');
+  await send('Sector 140 wale');
+  assert.match(stub('#assistant').innerHTML,/Kaunse Sharma ji/);
+  await send('Sector 14 wale');
+  assert.match(stub('#assistant').innerHTML,/4 → 2/);
+  const beforeHindiConfirmation=readState(browserStorage).version;
+  await send('हाँ, पक्का कर दो',{voice:true,confidence:0.9});
+  assert.equal(readState(browserStorage).version,beforeHindiConfirmation+1);
+  await click('undo');
+
+  const beforeWhatsApp=readState(browserStorage);
+  const beforeFetch=parseCalls.length;
+  await click('nav','orders');
+  registry.get('#viewinput')({target:{id:'inbox-message',value:'Undo that\nAarav Mehta: confirm kar do'}});
+  await click('paste');
+  assert.match(stub('#assistant').innerHTML,/Undo that/);
+  assert.doesNotMatch(stub('#assistant').innerHTML,/data-act="confirm"/);
+  assert.deepEqual(readState(browserStorage),beforeWhatsApp);
+  assert.equal(parseCalls.length,beforeFetch);
+  await click('edit-import');
+  registry.get('#viewinput')({target:{id:'inbox-message',value:'Aarav Mehta: 2 lunch\nIsha Kapoor: 3 dinner'}});
+  await click('paste');
+  assert.match(stub('#assistant').innerHTML,/Chune hue jawab save karein/);
+  await click('confirm');
+  assert.equal(readState(browserStorage).history.length,beforeWhatsApp.history.length+1);
+  assert.equal(readState(browserStorage).db.whatsappImportKeys.length,2);
+  await click('undo');
+  assert.deepEqual(readState(browserStorage).db,beforeWhatsApp.db);
+
+  await click('nav','home');
+  await send('Sabko WhatsApp group mein bhej do ki aaj lunch mein rajma chawal aur 4 roti hai, 11:30 tak confirm kar dein',{voice:true});
+  assert.match(stub('#assistant').innerHTML,/11:30 tak jawab dein/);
+  assert.match(stub('#assistant').innerHTML,/rajma chawal aur 4 roti/);
+  await send('yes confirm?',{voice:true,confidence:0.9});
+  const entry=readState(browserStorage).db.whatsappDrafts[0];
+  assert.match(stub('#assistant').innerHTML,/api\.whatsapp\.com\/send\?text=/);
+  await click('whatsapp-open',entry.id);
+  assert.equal(readState(browserStorage).db.whatsappDrafts[0].opened,true);
+  await click('undo');
+  assert.deepEqual(readState(browserStorage).db,beforeWhatsApp.db);
+  await send('Unpaid customers ko payment reminder bhej do',{voice:true});
+  assert.match(stub('#assistant').innerHTML,/Rajesh Sharma/);
+  await click('review-reminder','s0');
+  assert.match(stub('#assistant').innerHTML,/₹480/);
+  assert.match(stub('#assistant').innerHTML,/Number jodein/);
+  await click('customer-phone','s0');
+  stub('#customer-whatsapp-phone').value='+91 98765 43210';
+  await click('save-customer-phone');
+  assert.match(stub('#assistant').innerHTML,/wa\.me\/919876543210\?text=/);
+  await click('reminder-open');
+  assert.match(stub('#assistant').innerHTML,/wa\.me\/919876543210\?text=/);
+  await click('cancel');
+  await click('undo');
+  assert.equal(parseCalls.length,beforeFetch);
+  await click('open-bills',month);
 
   // Phase 3: profile preferences are isolated from workspace transactions.
   const coreBefore=readState(browserStorage);

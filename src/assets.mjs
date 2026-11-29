@@ -2,6 +2,7 @@ import {readFile} from 'node:fs/promises';
 const files={
   '/':'../public/index.html', '/style.css':'../public/style.css', '/app.mjs':'../public/app.mjs',
   '/parse.mjs':'../public/parse.mjs', '/model.mjs':'../public/model.mjs',
+  '/whatsapp.mjs':'../public/whatsapp.mjs',
   '/chalao-logo.png':'../assets/brand/chalao-logo.png', '/chalao.webmanifest':'../public/chalao.webmanifest',
   '/suvaak-icon.svg':'../assets/brand/suvaak-icon.svg'
 };
