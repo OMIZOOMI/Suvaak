@@ -1,0 +1,13 @@
+{
+  "id": "/",
+  "name": "Chalao",
+  "short_name": "Chalao",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "theme_color": "#F1F6FA",
+  "background_color": "#F1F6FA",
+  "icons": [
+    { "src": "/chalao-logo.png", "sizes": "1024x1024", "type": "image/png", "purpose": "any" }
+  ]
+}

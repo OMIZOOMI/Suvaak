@@ -1,0 +1,303 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {seed,counters,plans,apply,bill,readState,transact,today,addDays,revision} from '../public/model.mjs';
+import {parseLocal} from '../public/parse.mjs';
+import {parseRequest,appHandler} from '../src/server.mjs';
+const date='2026-11-27', tomorrow='2026-11-28', month='2026-11';
+const order={kind:'order',date:tomorrow,customer:'g0',plan:[{batch:'early',qty:12},{batch:'late',qty:8}],message:'Namaste!'};
+test('seeded commitments and drafts match the brief',()=>{
+ const db=seed(date);
+ assert.equal(db.customers.filter(p=>p.daily===4).length,8);
+ assert.equal(db.records.filter(r=>r.status==='decision').length,3);
+ assert.deepEqual(Object.keys({early:0,late:0,dinner:0}).map(k=>counters(db,tomorrow,k).confirmed),[28,22,25]);
+ assert.deepEqual(plans(db,tomorrow,'lunch',20),[[{batch:'early',qty:12}],order.plan]);
+ assert.equal(plans(db,date,'lunch',20)[1][0].qty,16);
+});
+test('reserve, accept and decline affect exactly the linked balance and capacity',()=>{
+ const db=seed(date);
+ const held=apply(db,order,date);
+ const group=held.records.find(r=>r.status==='reserved').group;
+ assert.deepEqual(counters(held,tomorrow,'early'),{confirmed:28,reserved:12,free:0,capacity:40});
+ assert.deepEqual(bill(db,'g0',month),bill(held,'g0',month));
+ assert.throws(()=>apply(held,order,date),/Capacity changed/);
+ const confirmed=apply(held,{kind:'status',id:group,group:true,status:'confirmed'},date);
+ assert.deepEqual(counters(confirmed,tomorrow,'early'),{confirmed:40,reserved:0,free:0,capacity:40});
+ assert.equal(bill(confirmed,'g0',month).charges-bill(db,'g0',month).charges,2400);
+ const declined=apply(held,{kind:'status',id:group,group:true,status:'declined'},date);
+ assert.deepEqual(counters(declined,tomorrow,'late'),counters(db,tomorrow,'late'));
+ assert.deepEqual(bill(declined,'g0',month),bill(db,'g0',month));
+});
+test('subscription changes begin on the effective date and never rewrite historical charges or payments',()=>{
+ const db=seed(date), action={kind:'revision',customer:'s0',date:tomorrow,scope:'recurring',meal:'lunch',qty:2,direction:-1};
+ const next=apply(db,action,date);
+ assert.deepEqual(next.records.filter(r=>r.date<tomorrow),db.records.filter(r=>r.date<tomorrow));
+ assert.deepEqual(next.payments,db.payments);
+ assert.equal(bill(db,'s0',month).charges-bill(next,'s0',month).charges,720);
+ assert.equal(counters(next,tomorrow,'early').confirmed,26);
+ assert.equal(counters(next,tomorrow,'early').free,14);
+ const one=apply(db,{...action,scope:'once'},date);
+ assert.equal(bill(db,'s0',month).charges-bill(one,'s0',month).charges,240);
+ assert.equal(one.records.find(r=>r.id==='s0-2026-11-29').qty,4);
+ assert.throws(()=>revision(db,{...action,qty:5},date),/larger/);
+ assert.throws(()=>revision(db,{...action,meal:'dinner'},date),/No editable/);
+ const held=apply(db,order,date);
+ assert.throws(()=>revision(held,{...action,direction:1},date),/exceeds capacity/);
+});
+test('reload and undo restore the complete records and reject stale confirmation',()=>{
+ let saved;
+ const storage={getItem:()=>saved,setItem:(_,value)=>{saved=value;}};
+ const initial=readState(storage);
+ const d=today(), nextDay=addDays(d,1);
+ const held=transact({...order,date:nextDay,expected:0},storage);
+ assert.deepEqual(readState(storage),held);
+ assert.throws(()=>transact({...order,date:nextDay,expected:0},storage),/workspace changed/);
+ const group=held.db.records.find(r=>r.status==='reserved').group;
+ const accepted=transact({kind:'status',group:true,id:group,status:'confirmed'},storage);
+ assert.equal(counters(accepted.db,nextDay,'early').confirmed,40);
+ assert.deepEqual(transact({kind:'undo'},storage).db,held.db);
+ assert.deepEqual(transact({kind:'undo'},storage).db,initial.db);
+});
+test('mixed-language commands clarify names, dates, uncertain quantities and corrections',()=>{
+ const customers=seed(date).customers;
+ const parse=text=>parseLocal(text,customers,date);
+ assert.equal(parse('Kal 20 extra lunch kar sakte hain?').date,tomorrow);
+ assert.equal(parse('Later slot wala option. Customer se pooch lo.').select,'full');
+ assert.deepEqual(parse('Sharma ji ke kal se do tiffin kam').candidates,['s0','s1']);
+ assert.deepEqual(parse('Sector 14 wale.').candidates,['s0']);
+ assert.equal(parse('शर्मा जी के कल से दो टिफिन कम').qty,2);
+ assert.equal(parse('Sharma ji ke kal se do tiffin kam').scope,'recurring');
+ assert.equal(parse('sirf kal').scope,'once');
+ assert.equal(parse('Nahi, do nahi teen').qty,3);
+ assert.equal(parse('Lunch nahi, dinner').meal,'dinner');
+ assert.equal(parse('Kal do ya bees extra lunch kar sakte hain?').unsureQty,true);
+ assert.equal(parse('Today or tomorrow for lunch?').dateConflict,true);
+ assert.equal(parse('Haan, confirm karo').kind,'confirm');
+});
+test('parser endpoint refuses to expose an unconfigured model',async()=>{
+ const request=new Request('http://localhost/api/parse',{method:'POST',body:'{"text":"kal"}'});
+ assert.equal((await parseRequest(request,{})).status,503);
+ const statusRequest=new Request('http://localhost/api/status');
+ assert.deepEqual(await (await appHandler({}).fetch(statusRequest,{})).json(),{coarenaConfigured:false});
+ assert.deepEqual(await (await appHandler({}).fetch(statusRequest,{COARENA_API_KEY:'test-only-key'})).json(),{coarenaConfigured:true});
+ assert.equal((await appHandler({}).fetch(new Request('http://localhost/api/status',{method:'POST'}),{})).status,405);
+});
+
+test('delivery completion preserves cooking capacity and bill totals and closes subscription edits',()=>{
+  const db=seed(date);
+  const id='s0-'+date;
+  const completed=apply(db,{kind:'delivery',id},date);
+  assert.equal(completed.records.find(r=>r.id===id).status,'completed');
+  assert.deepEqual(counters(completed,date,'early'),counters(db,date,'early'));
+  assert.deepEqual(bill(completed,'s0',month),bill(db,'s0',month));
+  assert.throws(()=>apply(completed,{kind:'delivery',id},date),/confirmed/);
+  assert.throws(()=>apply(db,{kind:'delivery',id:'s0-'+tomorrow},date),/future/);
+  assert.throws(()=>apply(completed,{kind:'revision',date,customer:'s0',scope:'once',meal:'lunch',qty:1,direction:-1},date),/No editable/);
+});
+
+test('payments update only the intended customer and month and reject invalid or excessive amounts',()=>{
+  const db=seed(date);
+  const before=bill(db,'s0',month);
+  const action={kind:'payment',customer:'s0',date,amount:1200};
+  const paid=apply(db,action,date);
+  assert.deepEqual(bill(paid,'s0',month),{charges:before.charges,payments:before.payments+1200,balance:before.balance-1200});
+  assert.deepEqual(bill(paid,'s1',month),bill(db,'s1',month));
+  assert.deepEqual(paid.records,db.records);
+  assert.throws(()=>apply(db,{...action,date:tomorrow},date),/date/);
+  assert.throws(()=>apply(db,{...action,amount:1.5},date),/whole rupee/);
+  assert.throws(()=>apply(db,{...action,amount:before.balance+1},date),/balance/);
+});
+import vm from 'node:vm';
+import {readFile} from 'node:fs/promises';
+import {randomUUID} from 'node:crypto';
+
+test('client command controls run both scenarios from review through persisted updates',async()=>{
+  const registry=new Map(), storage=new Map();
+  const nodes=new Map();
+  const stub=selector=>{
+    if(selector==='#whatsapp-draft'||selector==='[data-field]')return null;
+    if(!nodes.has(selector))nodes.set(selector,{
+      innerHTML:'',value:selector==='#language'?'Hinglish':'',dataset:{},attrs:{},
+      addEventListener(event,fn){registry.set(selector+event,fn);},
+      focus(){},scrollIntoView(){},setAttribute(name,value){this.attrs[name]=value}
+    });
+    return nodes.get(selector);
+  };
+  const browserStorage={getItem:key=>storage.get(key),setItem:(key,value)=>storage.set(key,value)};
+  const window={addEventListener(){},scrollTo(){}};
+  const context=vm.createContext({
+    window,navigator:{},document:{documentElement:stub('html'),querySelector:stub,querySelectorAll:()=>[],
+      addEventListener(event,fn){registry.set(event,fn);}},
+    localStorage:browserStorage,structuredClone,crypto:{randomUUID},
+    fetch:async()=>({ok:false}),AbortSignal,console
+  });
+  let scripts='';
+  for(const file of ['model','parse','app']){
+    scripts+='\n'+(await readFile(new URL('../public/'+file+'.mjs',import.meta.url),'utf8')).replace(/^import .*\n/gm,'').replace(/^export /gm,'');
+  }
+  vm.runInContext(scripts,context);
+  const click=(act,arg='')=>registry.get('click')({target:{closest:()=>({dataset:{act,arg}})}});
+  const send=text=>vm.runInContext('handle('+JSON.stringify(text)+')',context);
+  assert.match(stub('#heading').innerHTML,/>Today</);
+  // Phase 1: Home and language routing stay separate from the existing order workflows.
+  assert.match(stub('#view').innerHTML,/>58<.*Meals to prepare/);
+  assert.match(stub('#view').innerHTML,/3 orders need your attention/);
+  assert.doesNotMatch(stub('#view').innerHTML,/class="stats"/);
+  assert.equal((stub('#mobile-nav').innerHTML.match(/data-act="nav"/g)||[]).length,4);
+  assert.doesNotMatch(stub('#assistant').innerHTML,/data-act="undo"/);
+  await click('home-day','tomorrow');
+  assert.match(stub('#view').innerHTML,/>75</);
+  assert.match(stub('#view').innerHTML,/all-caught-up/);
+  await click('home-day','today');
+  stub('#language').value='Hindi';
+  registry.get('change')({target:{id:'language'}});
+  assert.match(stub('#mobile-nav').innerHTML,/ऑर्डर/);
+  assert.match(stub('#view').innerHTML,/टिफिन बनाने हैं/);
+  stub('#language').value='Hinglish';
+  registry.get('change')({target:{id:'language'}});
+  await click('review-orders');
+  assert.match(stub('#heading').innerHTML,/class="back-button" data-act="orders-back"/);
+  for(const [lang,label] of [['English','Back'],['Hindi','वापस'],['Hinglish','Back']]){
+    stub('#language').value=lang;
+    registry.get('change')({target:{id:'language'}});
+    assert.ok(stub('#heading').innerHTML.includes(label));
+  }
+  await click('orders-back');
+  assert.equal(stub('#main-content').dataset.tab,'home');
+  assert.match(stub('#view').innerHTML,/data-act="review-orders"/);
+  await click('nav','orders');
+  assert.doesNotMatch(stub('#heading').innerHTML,/orders-back/);
+  await click('nav','home');
+  await click('review-orders');
+  assert.match(stub('#view').innerHTML,/New orders/);
+  assert.ok(stub('#view').innerHTML.indexOf('New orders')<stub('#view').innerHTML.indexOf('Cooking'));
+  assert.match(stub('#view').innerHTML,/<details class="panel-disclosure message-composer">/);
+  assert.match(stub('#view').innerHTML,/<details class="panel-disclosure"><summary>/);
+  await click('nav','customers');
+  assert.match(stub('#view').innerHTML,/id="customer-search"/);
+  registry.get('#viewinput')({target:{id:'customer-search',value:'Sector 14'}});
+  assert.match(stub('#customer-list').innerHTML,/Rajesh Sharma/);
+  assert.doesNotMatch(stub('#customer-list').innerHTML,/Neha Sharma/);
+  registry.get('#viewinput')({target:{id:'customer-search',value:'unmatched area'}});
+  assert.match(stub('#customer-list').innerHTML,/Customer nahi mila/);
+  registry.get('#viewinput')({target:{id:'customer-search',value:''}});
+  await click('nav','payments');
+  assert.match(stub('#view').innerHTML,/Payment history/);
+  assert.match(stub('#view').innerHTML,/Estimated unpaid amount/);
+  assert.match(stub('#view').innerHTML,/<details class="list-disclosure payment-row">/);
+  registry.get('change')({target:{id:'bill-month',value:'2000-01',dataset:{}}});
+  assert.match(stub('#view').innerHTML,/Is mahine koi bill nahi hai/);
+  registry.get('change')({target:{id:'bill-month',value:today().slice(0,7),dataset:{}}});
+  assert.match(stub('#view').innerHTML,/data-act="payment"/);
+  await click('nav','home');
+  await send('Kal 20 extra lunch kar sakte hain?');
+  assert.match(stub('#assistant').innerHTML,/12 early aur 8 later/);
+  assert.match(stub('#assistant').innerHTML,/Partial plan/);
+  assert.equal((stub('#assistant').innerHTML.match(/data-act="plan"/g)||[]).length,2);
+  assert.doesNotMatch(stub('#assistant').innerHTML,/data-field=/);
+  assert.equal(readState(browserStorage).version,0);
+  await send('Later slot wala option. Customer se pooch lo.');
+  assert.match(stub('#assistant').innerHTML,/Kis customer/);
+  await send('Aarav Mehta');
+  assert.match(stub('#assistant').innerHTML,/₹2,400/);
+  assert.match(stub('#assistant').innerHTML,/<details class="assistant-details">/);
+  assert.match(stub('#assistant').innerHTML,/Confirm change/);
+  assert.equal(readState(browserStorage).version,0);
+  await click('cancel');
+  assert.equal(readState(browserStorage).version,0);
+  await send('Kal 20 extra lunch kar sakte hain?');
+  await click('plan','1');
+  await send('Aarav Mehta');
+  await click('confirm');
+  assert.match(stub('#view').innerHTML,/Awaiting Customer Reply/);
+  assert.match(stub('#assistant').innerHTML,/data-act="undo"/);
+  const group=readState(browserStorage).db.records.find(r=>r.status==='reserved').group;
+  await click('accept',group);
+  assert.equal(counters(readState(browserStorage).db,addDays(today(),1),'late').confirmed,30);
+  await send('Sharma ji ke kal se do tiffin kam');
+  assert.match(stub('#assistant').innerHTML,/Kaunse Sharma ji/);
+  assert.match(stub('#assistant').innerHTML,/MG Road/);
+  await send('Sector 14 wale');
+  assert.match(stub('#assistant').innerHTML,/4 se 2/);
+  await send('Nahi, do nahi teen');
+  assert.match(stub('#assistant').innerHTML,/4 se 1/);
+  await click('confirm');
+  assert.equal(counters(readState(browserStorage).db,addDays(today(),1),'early').confirmed,37);
+  await send('Undo that');
+  assert.equal(counters(readState(browserStorage).db,addDays(today(),1),'early').confirmed,40);
+
+  await click('nav','today');
+  await click('delivery-filter','confirmed');
+  assert.match(stub('#view').innerHTML,/Mark delivered/);
+  await click('deliver','e0');
+  assert.match(stub('#assistant').innerHTML,/Mark delivery complete/);
+  assert.equal(readState(browserStorage).db.records.find(row=>row.id==='e0').status,'confirmed');
+  await click('confirm');
+  assert.equal(readState(browserStorage).db.records.find(row=>row.id==='e0').status,'completed');
+  await click('delivery-filter','completed');
+  assert.match(stub('#view').innerHTML,/Aarav Mehta/);
+
+  const month=today().slice(0,7);
+  const balance=bill(readState(browserStorage).db,'s0',month).balance;
+  await click('open-bills',month);
+  await click('payment','s0');
+  stub('#payment-amount').valueAsNumber=100;
+  stub('#payment-date').value=today();
+  await click('review-payment');
+  assert.match(stub('#assistant').innerHTML,/Confirm payment/);
+  assert.equal(bill(readState(browserStorage).db,'s0',month).balance,balance);
+  await click('confirm');
+  assert.equal(bill(readState(browserStorage).db,'s0',month).balance,balance-100);
+  await send('Undo that');
+  assert.equal(bill(readState(browserStorage).db,'s0',month).balance,balance);
+  await send('Undo that');
+  assert.equal(readState(browserStorage).db.records.find(row=>row.id==='e0').status,'confirmed');
+
+  // Phase 3: profile preferences are isolated from workspace transactions.
+  const coreBefore=readState(browserStorage);
+  await click('settings-open');
+  assert.match(stub('#heading').innerHTML,/Profile &amp; Settings/);
+  assert.match(stub('#view').innerHTML,/Undo history/);
+  assert.equal((stub('#mobile-nav').innerHTML.match(/data-act="nav"/g)||[]).length,4);
+  stub('#profile-kitchen').value='Om Kitchen';
+  stub('#profile-owner').value='Om';
+  stub('#profile-area').value='Sector 14';
+  registry.get('#viewsubmit')({target:{id:'profile-form'},preventDefault(){}});
+  assert.match(stub('#view').innerHTML,/Om Kitchen/);
+  await click('set-theme','dark');
+  assert.equal(stub('html').attrs['data-theme'],'dark');
+  assert.equal(stub('meta[name="theme-color"]').attrs.content,'#101C29');
+  await click('toggle-readback');
+  const prefs=()=>JSON.parse(browserStorage.getItem('chalao-settings-v1'));
+  assert.equal(prefs().voiceFeedback,false);
+  registry.get('change')({target:{id:'profile-language',value:'Hindi'}});
+  assert.equal(prefs().language,'Hindi');
+  assert.equal(stub('#language').value,'Hindi');
+  assert.match(stub('#view').innerHTML,/रसोई की प्रोफ़ाइल/);
+  assert.equal(vm.runInContext('readPreferences().theme',context),'dark');
+  assert.equal(vm.runInContext('readPreferences().kitchenName',context),'Om Kitchen');
+  assert.deepEqual(readState(browserStorage),coreBefore);
+  await click('settings-back');
+  assert.match(stub('#view').innerHTML,/id="bill-month"/);
+  await click('settings-open');
+  await click('reset-confirm'); // Must be armed first.
+  assert.deepEqual(readState(browserStorage),coreBefore);
+  await click('reset-arm');
+  assert.match(stub('#view').innerHTML,/id="reset-confirm"/);
+  assert.deepEqual(readState(browserStorage),coreBefore);
+  await click('reset-cancel');
+  assert.deepEqual(readState(browserStorage),coreBefore);
+  await click('reset-arm');
+  await click('reset-confirm');
+  const reset=readState(browserStorage);
+  assert.equal(reset.version,coreBefore.version+1);
+  assert.equal(reset.history.length,0);
+  assert.deepEqual(reset.db,seed(today()));
+  assert.equal(prefs().theme,'dark');
+  assert.equal(prefs().kitchenName,'Om Kitchen');
+  assert.equal(prefs().voiceFeedback,false);
+  await click('set-theme','light');
+  assert.equal(stub('html').attrs['data-theme'],'light');
+  await click('settings-back');
+  await click('nav','home');
+  assert.match(stub('#view').innerHTML,/>58</);
+});
