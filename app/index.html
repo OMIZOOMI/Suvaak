@@ -139,7 +139,7 @@ main[data-tab="home"] .voice { order: 3; }
 #mic[data-mode="busy"], #mic[data-mode="speaking"] { background: var(--teal-tint); color: var(--primary); }
 #speech-status { color: var(--muted); font-size: var(--small); text-align: center; }
 #speech-status:empty { display: none; }
-#speech-status:is([data-mode="listening"],[data-mode="busy"],[data-mode="speaking"]) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+#speech-status:is([data-mode="requesting"],[data-mode="listening"],[data-mode="busy"],[data-mode="speaking"]) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 #cancel-request { display: none; }
 main[data-speech-mode="listening"]:not(:has(#assistant [data-act="cancel"], #assistant [data-act="dismiss"])) #cancel-request { display: inline-flex; }
 main[data-speech-mode="busy"] #cancel-request { display: inline-flex; }
@@ -1527,7 +1527,10 @@ const copy={
   'Mic ready · push to talk':['Mic ready','माइक तैयार'],'Speech recognition unavailable · type instead':['Mic available nahi hai · type karein','माइक उपलब्ध नहीं है · लिखकर बताएं'],
   'Spoken replies unavailable · read on screen':['Awaaz available nahi hai · screen par padhein','आवाज़ उपलब्ध नहीं है · स्क्रीन पर पढ़ें'],
   'Spoken reply unavailable · read on screen':['Awaaz available nahi hai · screen par padhein','आवाज़ उपलब्ध नहीं है · स्क्रीन पर पढ़ें'],
-  'Mic permission denied · type instead':['Mic permission nahi mili · type karein','माइक की अनुमति नहीं मिली · लिखकर बताएं'],
+  'Waiting for microphone access… Tap to cancel':['Mic permission ka intezaar… Rokne ke liye tap karein','माइक्रोफ़ोन की अनुमति का इंतज़ार… रद्द करने के लिए दबाएँ'],
+  'Microphone access is blocked. Allow it for this site in your browser settings, then tap the mic again.':['Mic access block hai. Browser settings mein is site ke liye mic allow karein, phir mic par tap karein.','माइक्रोफ़ोन का इस्तेमाल बंद है। ब्राउज़र सेटिंग्स में इस साइट को अनुमति दें, फिर माइक दबाएँ।'],
+  'Speech recognition is blocked. Check your browser and device speech settings. In Safari, check that Siri is enabled.':['Speech recognition block hai. Browser aur device ki speech settings check karein. Safari mein Siri on hai ya nahi, dekhein.','आवाज़ पहचानने की सुविधा बंद है। ब्राउज़र और डिवाइस की स्पीच सेटिंग्स देखें। Safari में देखें कि Siri चालू है।'],
+  'Could not open the microphone. Check that it is connected and available, then try again.':['Mic nahi khul saka. Check karein ki mic connected aur available hai, phir try karein.','माइक्रोफ़ोन नहीं खुल सका। देखें कि वह जुड़ा हुआ और उपलब्ध है, फिर कोशिश करें।'],
   'Speech connection dropped · type instead':['Connection toot gaya · type karein','कनेक्शन टूट गया · लिखकर बताएं'],
   'Speech recognition failed · try again or type':['Awaaz samajh nahi aayi · phir bolein ya type karein','आवाज़ समझ नहीं आई · फिर बोलें या लिखें'],
   'Partial transcript · edit and review':['Message adhoora hai · check karein','संदेश अधूरा है · जांचें'],
@@ -2079,6 +2082,7 @@ function refresh(voice=true) {
     l('Save to hold these meals. No message is sent and the bill stays unchanged until the customer confirms.'),preview);
 }
 let recognition=null, talking=false, speechToken=0, listenTimer=null, readbackTimer=null, micBlocked=false;
+let micAccessChecked=false;
 const Recognition=window.SpeechRecognition||window.webkitSpeechRecognition;
 const transcript=$('#transcript'), heard=$('#heard-text'), mic=$('#mic'), synth=window.speechSynthesis;
 function updateSpeechUI(){
@@ -2090,8 +2094,8 @@ function updateSpeechUI(){
   $('#heard-submit').setAttribute('title',t('Use edited text'));
   $('#speech-status').dataset.mode=speechMode;
   $('#speech-status').textContent=speechMode==='idle'&&Recognition?'':t(speechMessage);
-  mic.setAttribute('aria-pressed',String(speechMode==='listening'));
-  const label=t(speechMode==='listening'?'Listening… Tap to stop':speechMode==='busy'?'Thinking…':speechMode==='speaking'?'Tap to interrupt':draft?'Speak a reply':'Speak to Suvaak');
+  mic.setAttribute('aria-pressed',String(speechMode==='listening'||speechMode==='requesting'));
+  const label=t(speechMode==='requesting'?speechMessage:speechMode==='listening'?'Listening… Tap to stop':speechMode==='busy'?'Thinking…':speechMode==='speaking'?'Tap to interrupt':draft?'Speak a reply':'Speak to Suvaak');
   mic.setAttribute('aria-label',label);
   $('#mic .mic-label').textContent=label;
   $('#main-content').dataset.flow=active==='settings'?'idle':draft||dialogue&&!dialogue.saved&&!dialogue.notice||speechMode==='listening'||speechMode==='busy'?'active':'idle';
@@ -2155,13 +2159,46 @@ function say(text,onQuestionEnd=null) {
   },Math.max(9500,text.length*120));
   try{synth.speak(utter);}catch{finish(true);}
 }
-function startSpeech(followUp=false) {
+async function startSpeech(followUp=false) {
   const automatic=followUp===true;
   if(pending||active==='settings')return;
+  if(speechMode==='requesting'){
+    if(!automatic)stopSpeech();
+    return;
+  }
   if(talking)stopSpeech();
+  if(globalThis.isSecureContext===false){
+    setSpeech('error','Microphone access normally requires a secure HTTPS connection. You can still type.');
+    return;
+  }
   if(!Recognition){setSpeech('error','Speech recognition unavailable · type instead');focusTranscript();return;}
   if(recognition){try{recognition.stop();}catch{stopSpeech();}return;}
-  const current=new Recognition();
+  if(navigator.mediaDevices?.getUserMedia&&!micAccessChecked){
+    if(automatic)return;
+    const token=++speechToken;
+    setSpeech('requesting','Waiting for microphone access… Tap to cancel');
+    try{
+      const stream=await navigator.mediaDevices.getUserMedia({audio:true});
+      // Recognition opens its own input. Release this permission check immediately.
+      for(const track of stream.getTracks())track.stop();
+      if(token!==speechToken)return;
+      micAccessChecked=true;
+      micPermission='granted';
+    }catch(error){
+      if(token!==speechToken)return;
+      const blocked=error.name==='NotAllowedError'||error.name==='SecurityError';
+      micBlocked=true;
+      micPermission=blocked?'denied':'unknown';
+      setSpeech('error',blocked?'Microphone access is blocked. Allow it for this site in your browser settings, then tap the mic again.':
+        'Could not open the microphone. Check that it is connected and available, then try again.');
+      return;
+    }
+  }
+  let current;
+  try{current=new Recognition();}catch{
+    setSpeech('error','Speech recognition unavailable · type instead');
+    return;
+  }
   recognition=current;
   let final='',partial='',confidence=null,alternates=[];
   current.lang=locales[language()];
@@ -2191,10 +2228,7 @@ function startSpeech(followUp=false) {
     if(recognition!==current)return;
     abortRecognition();
     if(event.error==='no-speech'){silence();return;}
-    const denied=event.error==='not-allowed'||event.error==='service-not-allowed';
-    if(denied)micBlocked=true;
-    setSpeech('error',denied?'Mic permission denied · type instead':
-      event.error==='network'?'Speech connection dropped · type instead':'Speech recognition failed · try again or type');
+    recognitionError(event.error);
   };
   current.onstart=()=>{if(recognition===current)micBlocked=false;};
   current.onend=()=>{
@@ -2210,10 +2244,20 @@ function startSpeech(followUp=false) {
   },5000);
   try{current.start();}catch(e){
     abortRecognition();
-    if(e.name==='NotAllowedError')micBlocked=true;
-    setSpeech('error',e.name==='NotAllowedError'?'Mic permission denied · type instead':'Speech recognition unavailable · type instead');
-    if(!automatic)focusTranscript();
+    recognitionError(e.name==='NotAllowedError'||e.name==='SecurityError'?'not-allowed':'unavailable');
   }
+}
+function recognitionError(code){
+  if(code==='not-allowed'||code==='audio-capture')micAccessChecked=false;
+  if(['not-allowed','service-not-allowed','audio-capture'].includes(code))micBlocked=true;
+  const messages={
+    'not-allowed':'Speech recognition is blocked. Check your browser and device speech settings. In Safari, check that Siri is enabled.',
+    'service-not-allowed':'Speech recognition is blocked. Check your browser and device speech settings. In Safari, check that Siri is enabled.',
+    'audio-capture':'Could not open the microphone. Check that it is connected and available, then try again.',
+    network:'Speech connection dropped · type instead',
+    unavailable:'Speech recognition unavailable · type instead'
+  };
+  setSpeech('error',Object.hasOwn(messages,code)?messages[code]:'Speech recognition failed · try again or type');
 }
 let parseVersion=0;
 function clearDraft(){
@@ -2617,7 +2661,7 @@ async function copyWhatsApp(message,target){
 }
 let customDate='';
 $('#command').addEventListener('submit',e=>{e.preventDefault();stopSpeech();$('#type-panel').open=false;handle(transcript.value);});
-heard.addEventListener('input',()=>{if(recognition||talking)stopSpeech();});
+heard.addEventListener('input',()=>{if(recognition||talking||speechMode==='requesting')stopSpeech();});
 $('#heard-form').addEventListener('submit',e=>{e.preventDefault();stopSpeech();handle(heard.value);});
 $('#view').addEventListener('input',e=>{
   if(e.target.id==='inbox-message')pasted=e.target.value;
@@ -2681,7 +2725,7 @@ document.addEventListener('click',async e=>{
   const trigger=e.target.closest('[data-act]');
   if(!trigger)return;
   const {act,arg}=trigger.dataset;
-  if(recognition||talking)stopSpeech();
+  if(recognition||talking||speechMode==='requesting')stopSpeech();
   if(act.startsWith('setup-')){setupAction(act,arg);return;}
   if(act.startsWith('guide-')){await guideAction(act);return;}
   if(act==='try-sample'){await switchKitchen('sample');return;}

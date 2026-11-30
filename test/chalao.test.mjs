@@ -163,7 +163,7 @@ import vm from 'node:vm';
 import {readFile} from 'node:fs/promises';
 import {randomUUID} from 'node:crypto';
 
-async function clientHarness({initial=[['chalao-workspace-v1',JSON.stringify({db:seed(today()),history:[],version:0})]],speech={},timers={},localOnly=false,onboarding=false,storageBlocked=false}={}){
+async function clientHarness({initial=[['chalao-workspace-v1',JSON.stringify({db:seed(today()),history:[],version:0})]],speech={},timers={},localOnly=false,onboarding=false,storageBlocked=false,navigator={}}={}){
   const registry=new Map(), storage=new Map(initial), parseCalls=[];
   const nodes=new Map();
   const stub=selector=>{
@@ -185,7 +185,7 @@ async function clientHarness({initial=[['chalao-workspace-v1',JSON.stringify({db
   }
   if(localOnly)stub('html').dataset.localOnly='true';
   const context=vm.createContext({
-    window,navigator:{},document:{documentElement:stub('html'),querySelector:stub,querySelectorAll:()=>[],
+    window,navigator,document:{documentElement:stub('html'),querySelector:stub,querySelectorAll:()=>[],
       addEventListener(event,fn){registry.set(event,fn);}},
     localStorage:browserStorage,structuredClone,crypto:{randomUUID},setTimeout,clearTimeout,...timers,
     fetch:async(path)=>{if(path==='/api/parse')parseCalls.push(path);return {ok:false};},AbortSignal,console
@@ -503,6 +503,51 @@ test('the standalone marker suppresses Coarena requests for unresolved commands'
   await send('Make the usual arrangement');
   assert.equal(parseCalls.length,0);
   assert.match(stub('#assistant').innerHTML,/Message check karein/);
+});
+
+test('a mic tap requests audio access before recognition and ignores a grant after navigation',async()=>{
+  const events=[], requests=[], recognitions=[];
+  const settings=['chalao-settings-v1',JSON.stringify({language:'English',followUpListen:true})];
+  class MockRecognition{
+    constructor(){recognitions.push(this);}
+    start(){events.push('listen');}
+    abort(){}
+  }
+  const stream={getTracks:()=>[{stop:()=>events.push('release')}]};
+  const {send,registry,stub,click}=await clientHarness({
+    initial:[settings,['chalao-workspace-v1',JSON.stringify({db:seed(today()),history:[],version:0})]],
+    speech:{SpeechRecognition:MockRecognition},
+    navigator:{mediaDevices:{getUserMedia({audio}){
+      assert.equal(audio,true);
+      events.push('request');
+      return new Promise((resolve,reject)=>requests.push({resolve,reject}));
+    }}}
+  });
+  const mic=()=>registry.get('#micclick')({});
+  await send('Sharma ji ke kal se do tiffin kam');
+  assert.deepEqual(events,[]);
+  const cancelled=mic();
+  assert.equal(stub('#mic').dataset.mode,'requesting');
+  assert.equal(recognitions.length,0);
+  await click('nav','customers');
+  requests[0].resolve(stream);
+  await cancelled;
+  assert.deepEqual(events,['request','release']);
+  assert.equal(stub('#mic').dataset.mode,'idle');
+  const denied=mic();
+  requests[1].reject(Object.assign(new Error(),{name:'NotAllowedError'}));
+  await denied;
+  assert.match(stub('#speech-status').textContent,/Allow it for this site in your browser settings/);
+  assert.equal(stub('#type-panel').open,true);
+  const granted=mic();
+  requests[2].resolve(stream);
+  await granted;
+  assert.deepEqual(events,['request','release','request','request','release','listen']);
+  recognitions[0].onerror({error:'service-not-allowed'});
+  assert.match(stub('#speech-status').textContent,/Speech recognition is blocked.*Siri/);
+  await mic();
+  assert.equal(requests.length,3);
+  assert.equal(recognitions.length,2);
 });
 
 test('voice interruption, opt-in follow-up, silence, permissions and late events',async()=>{

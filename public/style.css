@@ -113,7 +113,7 @@ main[data-tab="home"] .voice { order: 3; }
 #mic[data-mode="busy"], #mic[data-mode="speaking"] { background: var(--teal-tint); color: var(--primary); }
 #speech-status { color: var(--muted); font-size: var(--small); text-align: center; }
 #speech-status:empty { display: none; }
-#speech-status:is([data-mode="listening"],[data-mode="busy"],[data-mode="speaking"]) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+#speech-status:is([data-mode="requesting"],[data-mode="listening"],[data-mode="busy"],[data-mode="speaking"]) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 #cancel-request { display: none; }
 main[data-speech-mode="listening"]:not(:has(#assistant [data-act="cancel"], #assistant [data-act="dismiss"])) #cancel-request { display: inline-flex; }
 main[data-speech-mode="busy"] #cancel-request { display: inline-flex; }
