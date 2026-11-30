@@ -38,6 +38,11 @@ const initials=name=>name.split(/\s+/).slice(0,2).map(word=>word[0]).join('').to
 const sum=rows=>rows.reduce((n,row)=>n+row.qty,0);
 // UI copy only. English keys and their Hinglish/Hindi equivalents.
 const copy={
+  '{0} · {1} tiffin':['{0} · {1} tiffin','{0} · {1} टिफिन'],
+  '{0} · {1} tiffins':['{0} · {1} tiffin','{0} · {1} टिफिन'],
+  'Open Orders to review a saved order.':['Saved order dekhne ke liye Orders kholein.','सहेजा गया ऑर्डर देखने के लिए ऑर्डर खोलें।'],
+  'Pausing or resuming subscriptions by voice is not available yet.':['Voice se subscription pause ya resume abhi nahi kar sakte.','आवाज़ से सदस्यता रोकने या फिर शुरू करने की सुविधा अभी उपलब्ध नहीं है।'],
+  'Listen again or type the amount.':['Rakam fir se boliye ya type karein.','रकम फिर से बोलें या लिखें।'],
   'Delete customer':['Customer hatayein','ग्राहक हटाएँ'],
   'Delete {0}?':['{0} ko hatayein?','{0} को हटाएँ?'],
   'Existing orders and payments will stay in your records.':['Purane aur tay orders aur payments record mein rahenge.','मौजूदा ऑर्डर और भुगतान रिकॉर्ड में रहेंगे।'],
@@ -533,7 +538,7 @@ function customerMatches(){
 }
 function customerView() {
   const people=customerMatches();
-  return '<div class="customer-search-wrap"><label class="field" for="customer-search">'+t('Find a customer')+'</label><input id="customer-search" type="search" autocomplete="off" placeholder="'+esc(t('Search by name or area'))+'" value="'+esc(customerQuery)+'"></div><p id="customer-count" class="fine list-count" role="status" aria-live="polite">'+t('{0} customers',people.length)+'</p><div id="customer-list">'+customerList(people)+'</div>'+(activeCustomers().length?'':'<div class="actions">'+button('Add customer','add-customer','primary')+'</div>');
+  return '<div class="customer-search-wrap"><label class="field" for="customer-search">'+t('Find a customer')+'</label><input id="customer-search" type="search" autocomplete="off" placeholder="'+esc(t('Search by name or area'))+'" value="'+esc(customerQuery)+'"></div><div class="actions">'+button('Add customer','add-customer','primary')+'</div><p id="customer-count" class="fine list-count" role="status" aria-live="polite">'+t('{0} customers',people.length)+'</p><div id="customer-list">'+customerList(people)+'</div>';
 }
 function customerList(people=customerMatches()){
   if(!people.length)return '<p class="empty fine">'+t(activeCustomers().length?'No matching customers. Try another name or area.':'No customers yet')+'</p>';
@@ -795,17 +800,19 @@ function refresh(voice=true) {
   if (!draft) return;
   draft.ready=false;
   const show=(title,msg,opts)=>announce(l(title),msg,{speak:voice,followUp:!opts?.error,...opts});
+  const orderCustomer=draft.kind==='order'&&(draft.customer==='new'?draft.newName:person(db(),draft.customer)?.name);
+  const orderNote=orderCustomer&&draft.qty?l(draft.qty===1?'{0} · {1} tiffin':'{0} · {1} tiffins',orderCustomer,draft.qty):'';
   if(!validDate(draft.date)&&draft.dateOptions?.length) {
     const dates=draft.dateOptions;
-    return show('Delivery date',dateQuestion(dates),{choices:()=>dates.map(date=>button(dateLabel(date,true),'pick-date','choice outline',date)),field:'date'});
+    return show('Delivery date',dateQuestion(dates),{choices:()=>dates.map(date=>button(dateLabel(date,true),'pick-date','choice outline',date)),field:'date',note:orderNote});
   }
   if(draft.kind==='revision'&&draft.scopeConflict&&!draft.scope)return show('How often?',l('One day or every day until month-end?'),{choices:()=>[button('One day','scope','choice outline','once'),button('Through month-end','scope','choice outline','recurring')]});
   if (draft.kind==='revision' && !draft.customer) {
     const ids=draft.candidates?.length?draft.candidates:activeCustomers().filter(p=>p.end).map(p=>p.id);
     return show('Choose a customer',l(ids.length===2&&ids.every(id=>person(db(),id)?.name.endsWith(' Sharma'))?'Which Sharma ji?':'Which daily tiffin customer?'),{customerPrompt:true,...(ids.length<=4?{choices:()=>customerChoices(ids)}:{field:'customer'})});
   }
-  if(!validDate(draft.date)||draft.date<today()) return show('Delivery date',l('Which day?'),{choices:()=>[button('Today','pick-date','choice outline',today()),button('Tomorrow','pick-date','choice outline',addDays(today(),1))],field:'date'});
-  if(!draft.meal) return show('Choose a meal',l('Lunch or dinner?'),{choices:()=>[button('Lunch','pick-meal','choice outline','lunch'),button('Dinner','pick-meal','choice outline','dinner')]});
+  if(!validDate(draft.date)||draft.date<today()) return show('Delivery date',l('Which day?'),{choices:()=>[button('Today','pick-date','choice outline',today()),button('Tomorrow','pick-date','choice outline',addDays(today(),1))],field:'date',note:orderNote});
+  if(!draft.meal) return show('Choose a meal',l('Lunch or dinner?'),{choices:()=>[button('Lunch','pick-meal','choice outline','lunch'),button('Dinner','pick-meal','choice outline','dinner')],note:orderNote});
   if(!Number.isSafeInteger(draft.qty)||draft.qty<=0) return show('Check the quantity',l(draft.kind==='revision'?'How many tiffins should change?':'How many tiffins?'),{field:'qty'});
   if(draft.kind==='revision') {
     if(!draft.scope)return show('How often?',l('One day or every day until month-end?'),{choices:()=>[button('One day','scope','choice outline','once'),button('Through month-end','scope','choice outline','recurring')]});
@@ -1204,6 +1211,43 @@ async function handle(raw,signal={}) {
     return;
   }
   if(pending)return;
+  if(p.kind==='saved-order-cancel'){
+    const message='Open Orders to review a saved order.';
+    if(draft)setSpeech('notice',message);
+    else announce(l('Review orders'),l(message),{controls:false,extraAction:()=>button('Orders','open-saved-orders','outline',p.date||'')});
+    return;
+  }
+  if(p.kind==='subscription-pause'||p.kind==='subscription-resume'){
+    setSpeech('notice','Pausing or resuming subscriptions by voice is not available yet.');
+    return;
+  }
+  if(p.kind==='payment-record'){
+    const conflictingAmount=(signal.alternates||[]).some(alternate=>{
+      const other=parseLocal(alternate,activeCustomers(),date);
+      return other.kind==='payment-record'&&other.amount!==null&&other.amount!==p.amount;
+    });
+    beginVoicePayment(p,questionable||conflictingAmount?null:p.amount,date);
+    return;
+  }
+  if(draft?.kind==='payment-customer'&&!p.kind&&!p.negated&&!questionable){
+    const matches=p.candidates.filter(id=>draft.candidates.includes(id));
+    if(matches.length===1){choosePaymentCustomer(matches[0]);return;}
+  }
+  if(draft?.kind==='payment'&&!draft.ready&&!p.kind&&(signal.voice||signal.edited)){
+    const amount=bindActiveSlot(command,p,'payment-amount');
+    if(amount!==null){
+      const conflicting=(signal.alternates||[]).some(text=>{
+        const other=bindActiveSlot(text,p,'payment-amount');
+        return other!==null&&other!==amount;
+      });
+      if(!questionable&&!conflicting){
+        draft.amount=amount;
+        $('#payment-amount').value=String(amount);
+        setSpeech('filled','Field filled. Check it and continue.');
+      }else setSpeech('notice','Listen again or type the amount.');
+      return;
+    }
+  }
   if(p.kind==='customer-add'){beginCustomer(p.name);return;}
   if(p.kind==='customer-delete'){
     clearDraft();
@@ -1226,7 +1270,7 @@ async function handle(raw,signal={}) {
     if(!p.dateConflict&&(p.kind!=='customer-query'||p.candidates.length===1))showKitchenQuery(p,p.date||date);
     return;
   }
-  if(draft && ['delivery','payment','whatsapp-draft','whatsapp-import','reminders','customer-phone','customer-create','customer-delete'].includes(draft.kind))return;
+  if(draft && ['delivery','payment','payment-customer','whatsapp-draft','whatsapp-import','reminders','customer-phone','customer-create','customer-delete'].includes(draft.kind))return;
   if(draft?.ready && ['decision','status'].includes(draft.kind))return;
   if(p.negated){
     if(!draft){dateClarification=[];queryAfterDate=null;suggestCommands();}
@@ -1427,6 +1471,29 @@ function reviewDelivery(id) {
   announce(l('Mark delivery complete?'),()=>person(db(),row.customer).name+' · '+t('{0} meals at {1}',row.qty,batches[row.batch].time)+' · '+dateLabel(row.date)+'.',
     {speak:false,controls:false});
   $('#assistant [data-act="confirm"]')?.focus({preventScroll:true});
+}
+function beginVoicePayment(parsed,amount,base){
+  clearDraft();
+  const date=parsed.dateConflict?'':parsed.date||base;
+  const month=(date||base).slice(0,7);
+  const candidates=parsed.candidates.length?parsed.candidates:activeCustomers().map(customer=>customer.id);
+  if(!candidates.length){announce(l('Record payment'),l('No customers yet'),{controls:false});return;}
+  draft={kind:'payment-customer',candidates,date,month,amount};
+  if(parsed.candidates.length===1){choosePaymentCustomer(candidates[0]);return;}
+  const sharmas=parsed.candidates.length===2&&candidates.every(id=>person(db(),id)?.name.endsWith(' Sharma'));
+  const choices=()=>candidates.map(id=>{
+    const customer=person(db(),id);
+    return customer&&!customer.deleted?button('<strong>'+esc(customer.name)+'</strong><small>'+esc(customer.locality)+'</small>',
+      'pick-payment-customer','choice outline',id):'';
+  });
+  announce(l('Record payment'),()=>[amount?money(amount):'',t(sharmas?'Which Sharma ji?':'Which customer?')].filter(Boolean).join(' · '),
+    {controls:false,choices,followUp:true});
+}
+function choosePaymentCustomer(id){
+  if(draft?.kind!=='payment-customer'||!draft.candidates.includes(id)||!activeCustomers().some(customer=>customer.id===id))return;
+  const {date,month,amount}=draft;
+  draft={kind:'payment',customer:id,date,month,amount};
+  if(date&&amount!==null)reviewPayment(true);else renderPayment();
 }
 function renderPayment(error='') {
   const customer=person(db(),draft.customer);
@@ -1716,7 +1783,17 @@ document.addEventListener('click',async e=>{
     if(active==='settings'){active='home';render();}
     mic.scrollIntoView({block:'center',behavior:'instant'});
     mic.focus({preventScroll:true});
+    await startSpeech();
     return;
+  }
+  if(act==='open-saved-orders'){
+    clearDraft();
+    const day=validDate(arg)?arg:today();
+    ordersFromHome=active==='home';
+    active=day===today()?'today':'tomorrow';
+    customDate=day===today()||day===addDays(today(),1)?'':day;
+    deliveryFilter='all';
+    render();window.scrollTo(0,0);$('#heading h1')?.focus({preventScroll:true});return;
   }
   if(act==='speak-back'){
     clearDraft();active='home';ordersFromHome=false;customDate='';deliveryFilter='all';
@@ -1808,6 +1885,7 @@ document.addEventListener('click',async e=>{
     draft={kind:'payment',customer:arg,month,date:today().startsWith(month)?today():'',amount:''};
     renderPayment();return;
   }
+  if(act==='pick-payment-customer'){choosePaymentCustomer(arg);return;}
   if(act==='review-payment'&&draft?.kind==='payment'){reviewPayment();return;}
   if(act==='review-again'){reviewAgain();return;}
   if(act==='replay'){say(lastReply);return;}

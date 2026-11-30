@@ -54,6 +54,16 @@ test('closed-month reminders use exact positive balances and validated local pho
   }
 });
 
+test('a balance question needs an explicit reminder or send cue to enter WhatsApp reminders',()=>{
+  for(const text of ['Total kitna payment baaki hai?','Kitne paise baaki hain?','Show unpaid balances','How much is outstanding?','कितने पैसे बाकी हैं?']){
+    assert.equal(whatsappIntent(text),null,text);
+  }
+  for(const text of ['Unpaid customers ko payment reminder bhej do','Send outstanding balances','जिनका भुगतान बाकी है उन्हें याद दिलाओ']){
+    assert.equal(whatsappIntent(text)?.kind,'reminders',text);
+  }
+  assert.equal(whatsappIntent('Send a WhatsApp group message that the unpaid balance is due today')?.kind,'announcement');
+});
+
 test('the passive parser handles exported timestamps, source lines and recognized holds',()=>{
   const held=apply(seed(date),{kind:'order',customer:'g0',date:tomorrow,plan:[{batch:'early',qty:2}]},date);
   const raw='[30/11/26, 10:15:04 am] Aarav Mehta: yes\n30/11/26, 10:16 am - Isha Kapoor: kal 3 lunch\nPriya Nair: 2 dinner\nNikhil Jain: same for me\nUndo that\nBluebird Studio: Undo that\nNeha Sharma: lunch';
@@ -65,6 +75,7 @@ test('the passive parser handles exported timestamps, source lines and recognize
   assert.ok(rows.slice(3).every(row=>row.reason&&!row.kind));
   assert.ok(parseWhatsAppThread('Aarav Mehta: -2 lunch\nIsha Kapoor: I ate 2 lunch',held,date,tomorrow).every(row=>!row.kind));
   assert.equal(parseWhatsAppThread('Neha Sharma: kal 2 lunch',held,date,date)[0].date,tomorrow);
+  assert.equal(parseWhatsAppThread('Neha Sharma: ek lunch please bhej do',held,date,date)[0].qty,1);
   assert.equal(parseWhatsAppThread('[29/11/26, 10:00 am] Neha Sharma: kal 2 lunch',held,date,tomorrow)[0].date,date);
 });
 

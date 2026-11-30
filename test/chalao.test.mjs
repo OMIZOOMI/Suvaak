@@ -168,11 +168,57 @@ test('two relative delivery dates stay unresolved until the user chooses one',()
 });
 
 test('confirmation phrases never yield a quantity',()=>{
- for(const text of ['Haan, confirm kar do','confirm kar do','yes confirm','yes confirm?','हाँ, कन्फर्म कर दो','हाँ, पक्का कर दो']){
+ for(const text of ['Confirm','Haan, confirm kar do','confirm kar do','yes confirm','yes confirm?','हाँ, कन्फर्म कर दो','हाँ, पक्का कर दो']){
    const result=parseLocal(text,seed(date).customers,date);
    assert.equal(result.kind,'confirm');
    assert.equal(result.qty,null);
  }
+});
+
+test('voice routing separates queries, saved-order cancellation, and subscription changes',()=>{
+  const parse=text=>parseLocal(text,seed(date).customers,date);
+  assert.equal(parse('Koi naya order hai kya?').kind,'orders-query');
+  for(const text of ["Cancel Aarav Mehta's lunch order for tomorrow",'कल का लंच ऑर्डर रद्द करो']){
+    assert.equal(parse(text).kind,'saved-order-cancel');
+    assert.equal(parse(text).date,tomorrow);
+  }
+  assert.equal(parse('Pause Rajesh Sharma’s lunch order').kind,'subscription-pause');
+  assert.equal(parse('Resume Rajesh Sharma’s lunch order').kind,'subscription-resume');
+  assert.equal(parse('Rajesh Sharma ke kal se do tiffin kam kar do').kind,'revision');
+  for(const text of ['Total kitna payment baaki hai?','Kitne paise baaki hain?']){
+    assert.equal(parse(text).kind,'payments-query');
+  }
+  assert.equal(parse('Cancel that').kind,'cancel');
+  assert.equal(parse('Last change undo kar do').kind,'undo');
+});
+
+test('compound do is a verb ending while a standalone do remains a quantity',()=>{
+  const parse=text=>parseLocal(text,seed(date).customers,date);
+  for(const ending of ['bata do','bhej do','badha do','hata do','de do','बता दो','भेज दो','बढ़ा दो','हटा दो','दे दो']){
+    assert.equal(parse(ending).qty,null,ending);
+    assert.equal(parse('ek tiffin '+ending).qty,1,ending);
+  }
+  assert.equal(parse('do tiffin bhej do').qty,2);
+});
+
+test('payment recording requires an explicit cue and retains the amount and payer',()=>{
+  const parse=text=>parseLocal(text,seed(date).customers,date);
+  const ambiguous=parse('Sharma ji ne 1500 de diye');
+  assert.equal(ambiguous.kind,'payment-record');
+  assert.deepEqual(ambiguous.candidates,['s0','s1']);
+  assert.equal(ambiguous.amount,1500);
+  for(const [text,amount] of [['आज राजेश शर्मा ने १५०० रुपये दिए',1500],['Record a ₹500 payment from Rajesh Sharma today',500],['Record a ₹1,500 payment from Rajesh Sharma today',1500]]){
+    const result=parse(text);
+    assert.equal(result.kind,'payment-record');
+    assert.deepEqual(result.candidates,['s0']);
+    assert.equal(result.amount,amount);
+    assert.equal(result.date,date);
+  }
+  assert.notEqual(parse('Sharma ji 1500').kind,'payment-record');
+  assert.notEqual(parse('Sharma ji ne 2 tiffin de diye').kind,'payment-record');
+  assert.equal(parse('Record a ₹500.50 payment from Rajesh today').amount,null);
+  assert.equal(parse('Record a negative ₹500 payment from Rajesh today').amount,null);
+  assert.equal(parse('Record a -₹500 payment from Rajesh today').amount,null);
 });
 
 test('locality matching uses complete sector numbers and conflicting scope stays unresolved',()=>{
@@ -240,6 +286,8 @@ async function clientHarness({initial=[['chalao-workspace-v1',JSON.stringify({db
     if(selector==='#whatsapp-draft'||selector==='[data-field]')return null;
     if(!nodes.has(selector))nodes.set(selector,{
       innerHTML:'',value:selector==='#language'?'Hinglish':'',dataset:{},attrs:{},
+      get valueAsNumber(){return this.value===''?NaN:Number(this.value);},
+      set valueAsNumber(value){this.value=String(value);},
       addEventListener(event,fn){registry.set(selector+event,fn);},
       focus(){},scrollIntoView(){},getClientRects(){return [];},setAttribute(name,value){this.attrs[name]=value}
     });
@@ -646,6 +694,112 @@ test('voice reads return summaries or an add suggestion without opening order pr
   }
   assert.equal(readState(browserStorage).version,0);
   assert.deepEqual(parseCalls,[]);
+});
+
+test('order questions and unsupported cancellations never open a new draft',async()=>{
+  const {send,click,stub,browserStorage,parseCalls}=await clientHarness();
+  const voice=text=>send(text,{voice:true,confidence:.95});
+  const before=readState(browserStorage);
+  await voice('Koi naya order hai kya?');
+  assert.match(stub('#assistant').innerHTML,/3 orders check karne hain/);
+  for(const phrase of ["Cancel Aarav Mehta's lunch order for tomorrow",'कल का लंच ऑर्डर रद्द करो']){
+    await voice(phrase);
+    assert.match(stub('#assistant').innerHTML,/data-act="open-saved-orders"/);
+    assert.doesNotMatch(stub('#assistant').innerHTML,/data-field=|data-act="confirm"/);
+  }
+  await click('open-saved-orders',addDays(today(),1));
+  assert.equal(stub('#main-content').dataset.tab,'orders');
+  for(const phrase of ['Total kitna payment baaki hai?','Kitne paise baaki hain?']){
+    await voice(phrase);
+    assert.match(stub('#assistant').innerHTML,/Andazan.*baaki hain/);
+    assert.doesNotMatch(stub('#assistant').innerHTML,/id="reminder-month"/);
+  }
+  await voice('Confirm');
+  assert.deepEqual(readState(browserStorage),before);
+  assert.deepEqual(parseCalls,[]);
+});
+
+test('one-off add keeps Om and one tiffin through the date, meal, Confirm and Undo steps',async()=>{
+  const kitchen=seed(today());
+  kitchen.customers.push({id:'om',name:'Om',locality:'Pune'});
+  const initial=[['chalao-workspace-v1',JSON.stringify({db:kitchen,history:[],version:0})]];
+  const {send,click,stub,browserStorage,parseCalls}=await clientHarness({initial});
+  const voice=text=>send(text,{voice:true,confidence:.95});
+  await voice('Om ke liye ek tiffin add karo');
+  assert.match(stub('#assistant').innerHTML,/Om · 1 tiffin/);
+  assert.match(stub('#assistant').innerHTML,/data-field="date"/);
+  await voice('Cancel that');
+  assert.match(stub('#assistant').innerHTML,/Draft cancel kar diya/);
+  assert.equal(readState(browserStorage).version,0);
+  await voice('ओम के लिए एक टिफिन ऐड करो');
+  await click('pick-date',today());
+  assert.match(stub('#assistant').innerHTML,/Om · 1 tiffin/);
+  await voice('Lunch');
+  assert.match(stub('#assistant').innerHTML,/confirmation-preview.*Om.*Pune.*1 meals at/);
+  assert.equal(readState(browserStorage).version,0);
+  await voice('Confirm');
+  const held=readState(browserStorage).db.records.at(-1);
+  assert.equal(held.customer,'om');
+  assert.equal(held.qty,1);
+  assert.equal(held.status,'reserved');
+  await voice('Last change undo kar do');
+  assert.deepEqual(readState(browserStorage).db,kitchen);
+  assert.deepEqual(parseCalls,[]);
+});
+
+test('spoken payments preserve an ambiguous amount through customer selection and wait for confirmation',async()=>{
+  const {send,click,stub,browserStorage,parseCalls}=await clientHarness();
+  const get=()=>readState(browserStorage);
+  const voice=(text,options)=>send(text,{voice:true,confidence:.95,...options});
+  const before=get().db;
+  await voice('Sharma ji ne 1500 de diye');
+  assert.match(stub('#assistant').innerHTML,/₹1,500 · Kaunse Sharma ji\?/);
+  assert.match(stub('#assistant').innerHTML,/Sector 14.*MG Road/);
+  await voice('Confirm');
+  assert.deepEqual(get().db,before);
+  await voice('Sector 14 wale');
+  assert.match(stub('#assistant').innerHTML,/Confirm payment.*₹1,500.*Rajesh Sharma/);
+  assert.deepEqual(get().db,before);
+  await voice('Confirm',{confidence:.4});
+  assert.deepEqual(get().db,before);
+  await voice('Confirm');
+  assert.deepEqual(get().db.payments.at(-1),{customer:'s0',date:today(),amount:1500});
+  await voice('Last change undo kar do');
+  assert.deepEqual(get().db,before);
+  await voice('आज राजेश शर्मा ने १५०० रुपये दिए');
+  assert.match(stub('#assistant').innerHTML,/Confirm payment.*₹1,500.*Rajesh Sharma/);
+  await voice('Cancel that');
+  await voice('Record a ₹500 payment from Rajesh Sharma today');
+  assert.match(stub('#assistant').innerHTML,/Confirm payment.*₹500.*Rajesh Sharma/);
+  await voice('Cancel that');
+  await click('nav','payments');
+  await click('payment','s0');
+  await voice('2 tiffin');
+  assert.equal(stub('#payment-amount').value,'');
+  await voice('१५० रुपये',{alternates:['1500']});
+  assert.equal(stub('#payment-amount').value,'');
+  await voice('१५० रुपये');
+  assert.equal(stub('#payment-amount').value,'150');
+  stub('#payment-date').value=today();
+  await click('review-payment');
+  assert.match(stub('#assistant').innerHTML,/Confirm payment.*₹150.*Rajesh Sharma/);
+  assert.deepEqual(get().db,before);
+  assert.deepEqual(parseCalls,[]);
+});
+
+test('Add customer stays available in a populated kitchen and the fresh Home CTA starts the mic',async()=>{
+  const populated=await clientHarness();
+  await populated.click('nav','customers');
+  assert.match(populated.stub('#view').innerHTML,/data-act="add-customer"/);
+  await populated.click('add-customer');
+  assert.match(populated.stub('#assistant').innerHTML,/id="new-customer-name"/);
+  const events=[];
+  const fresh=await clientHarness({initial:[],speech:{SpeechRecognition:class{start(){events.push('listening');}}},
+    navigator:{mediaDevices:{async getUserMedia(){events.push('permission');return {getTracks:()=>[]};}}}});
+  const clicked=fresh.click('focus-first-mic');
+  assert.deepEqual(events,['permission']);
+  await clicked;
+  assert.deepEqual(events,['permission','listening']);
 });
 
 test('customer deletion supports tap and voice review, preserves linked records and can be undone',async()=>{

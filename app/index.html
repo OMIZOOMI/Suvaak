@@ -1014,6 +1014,8 @@ const scriptWords = {
   स्टेटस:'status', स्थिति:'status', बिल:'bill', बैलेंस:'balance', बकाया:'balance', भुगतान:'payment', पेमेंट:'payment', पेमेंट्स:'payment',
   कमाई:'earnings', ऑर्डर:'order', ऑर्डर्स:'order', लंबित:'pending', पेंडिंग:'pending', दिखाओ:'dikhao', बताइये:'bataiye', बाकी:'baaki',
   क्या:'kya', कौनसी:'kaunsi', कौनसे:'kaunse', कब:'kab', को:'ko', डिलीट:'delete', हटा:'hata', हटाओ:'hatao', हटाएँ:'hatao', हटाएं:'hatao',
+  लिए:'liye', ने:'ne', दे:'de', दिए:'diye', दिये:'diye', दिया:'diya', रुपये:'rupaye', रुपए:'rupaye', रुपया:'rupaya', पैसे:'paise',
+  बता:'bata', भेज:'bhej', बढ़ा:'badha', बढ़ा:'badha', बंद:'band', शुरू:'shuru',
   व्हाट्सऐप:'whatsapp', व्हाट्सएप:'whatsapp', व्हाट्सअप:'whatsapp', रद्द:'radd', वापस:'wapas', लो:'lo'
 };
 const quantities = {ek:1,one:1,do:2,two:2,teen:3,tin:3,three:3,char:4,chaar:4,four:4,paanch:5,panch:5,five:5,chhe:6,six:6,saat:7,seven:7,aath:8,eight:8,nau:9,nine:9,das:10,ten:10,gyarah:11,eleven:11,barah:12,twelve:12,terah:13,thirteen:13,chaudah:14,chauda:14,fourteen:14,pandrah:15,pandra:15,fifteen:15,bees:20,bis:20,twenty:20,pachis:25,pachchis:25,tees:30,thirty:30};
@@ -1092,14 +1094,26 @@ function lookupCustomers(name,customers){
   return (exact.length?exact:customers.filter(customer=>customer.name.split(/\s+/).some(part=>nameKey(part)===key))).map(customer=>customer.id);
 }
 
+// "Do" makes these verbs imperative. It is a number in "do tiffin".
+const stripVerbDo=text=>text.replace(/\b(kar|bata|bhej|badha|hata|de)\s+do\b/g,'$1');
+const currencyNumber=/\b\d[\d,]*\d\b/g;
+const ungroupMoney=text=>text.replace(currencyNumber,group=>
+  /^(?:\d{1,3}(?:,\d{3})+|\d{1,2}(?:,\d{2})*,\d{3})$/.test(group)?group.replaceAll(',',''):group);
+function paymentAmount(text){
+  if(/\b(?:negative|minus)\b|-\s*(?:₹\s*)?\d|\d\.\d/.test(text))return null;
+  const matches=ungroupMoney(text).match(/\d+|[a-z]+/g)??[];
+  const amounts=matches.map(quantityWord).filter(amount=>amount!==null);
+  return amounts.length===1&&Number.isSafeInteger(amounts[0])&&amounts[0]>0?amounts[0]:null;
+}
+
 // Stage 2: Require a query shape before classifying writes. A question mark alone is no intent.
-function classifyIntent(text,raw,{negated,capacity,direction,select,confirmation,hasQuantity}) {
-  if(/^(cancel|discard|radd)[.!? ]*$/.test(text))return {kind:'cancel'};
-  if(/^(undo( that)?|wapas lo)[.!? ]*$/.test(text))return {kind:'undo'};
-  if(confirmation)return {kind:'confirm'};
-  if(/^(replay|repeat|fir se bolo)[.!? ]*$/.test(text))return {kind:'replay'};
-  if(negated)return {kind:null};
+function classifyIntent(text,raw,{negated,capacity,direction,select,hasQuantity}) {
   const phrase=text.replace(/[.!?।…]+$/u,'').trim();
+  if(/^(?:(?:cancel|discard)(?: that)?|radd)$/.test(phrase))return {kind:'cancel'};
+  if(/^(?:undo(?: that)?|wapas lo|last change undo kar do)$/.test(phrase))return {kind:'undo'};
+  if(/^(?:(?:haan[ ,]+)?(?:confirm|pakka)\s+(?:karo|kar\s+do)|yes[ ,]+confirm|confirm)$/.test(phrase))return {kind:'confirm'};
+  if(/^(replay|repeat|fir se bolo)$/.test(phrase))return {kind:'replay'};
+  if(negated)return {kind:null};
   const removal=phrase.match(/^(?:delete|remove|hatao) (?:the )?customer(?: (.+))?$/u)
     ??phrase.match(/^customer (?:delete(?: kar do| karo)?|hatao|hata do)(?: (.+))?$/u)
     ??phrase.match(/^(?:customer )?(.+?) ko (?:customer list se )?(?:delete(?: kar do| karo)?|hatao|hata do)$/u)
@@ -1108,6 +1122,14 @@ function classifyIntent(text,raw,{negated,capacity,direction,select,confirmation
   const add=phrase.match(/^(?:(?:can you |could you )?add (?:a |one |ek )?(?:new |naya )?customer(?:\s+(?:named|called|name is|naam(?: hai)?))?|(?:ek |one )?(?:new |naya )?customer\s+(?:add(?:\s+(?:kar do|karo|karna hai))?|jodo))(?=\s|$)(?:\s+(.*))?$/u)
     ??phrase.match(/^(.+?) ko (?:new |naya )?customer (?:add(?: kar do| karo)?|jodo)$/u);
   if(add)return {kind:'customer-add',name:add[1]?originalPhrase(raw,add[1]):''};
+  const mealsOrOrders=/\b(?:orders?|tiffin|meals?|lunch|dinner)\b/.test(phrase);
+  if(mealsOrOrders&&/\b(?:cancel|radd)\b/.test(phrase))return {kind:'saved-order-cancel'};
+  if(/\b(?:pause|suspend)\b/.test(phrase)||mealsOrOrders&&/\bband kar(?: do|o)?\b/.test(phrase))return {kind:'subscription-pause'};
+  if(/\bresume\b/.test(phrase)||mealsOrOrders&&/\b(?:fir )?shuru karo\b/.test(phrase))return {kind:'subscription-resume'};
+
+  const paymentInstruction=/^(?:(?:can you|could you) )?(?:record|log|enter|note)\b/.test(phrase)&&/\b(?:payment|rupees?|rupaye|rupaya)\b|₹/.test(phrase);
+  const paidStatement=!mealsOrOrders&&/\bne\s+₹?\s*[\d,.]+(?:\s+(?:rupees?|rupaye|rupaya))?\s+(?:de\s+)?(?:diye|diya)\b/.test(phrase);
+  if(paymentInstruction||paidStatement)return {kind:'payment-record'};
 
   const count='(?:how many|kitne|kitni|kitna)';
   const subject='(?:tiffin|meals?|lunch|dinner|orders? status|payment status|orders?|status|bill|balance|payment)';
@@ -1122,8 +1144,8 @@ function classifyIntent(text,raw,{negated,capacity,direction,select,confirmation
     return {kind:'customer-query',name:originalPhrase(raw,customerName)};
   const writeAmount=/\b(?:add|kam|reduce|extra|more|zyada|order|reserve|book|chahiye|want)\b/.test(text);
   if(/\b(?:hisaab|hisab)\s+(?:batao|bataiye|dikhao|bata do)\b|\b(?:today['’]s totals|daily totals|earnings?|sales|revenue)\b/.test(text))return {kind:'report'};
-  if(!writeAmount&&/\b(?:payments?|payments? received|paise mile|balance due)\b/.test(text))return {kind:'payments-query'};
-  if(/\b(?:(?:pending|open|unconfirmed) orders?|orders? (?:pending|awaiting|waiting)|kitne orders? baaki|(?:how many|show|what are) (?:my |the )?orders?|status of (?:my |the )?orders?)\b/.test(text))return {kind:'orders-query'};
+  if(!writeAmount&&/\b(?:payments?|paise (?:mile|baaki|baki)|balance due|unpaid balances?)\b/.test(text))return {kind:'payments-query'};
+  if(/\b(?:(?:pending|open|unconfirmed) orders?|orders? (?:pending|awaiting|waiting)|kitne orders? baaki|(?:how many|show|what are) (?:my |the )?orders?|status of (?:my |the )?orders?|(?:naya|naye) orders? (?:hai|hain|kya))\b/.test(text))return {kind:'orders-query'};
   const prep=/\b(?:kitna|kitne|kitni)\s+(?:(?:tiffin|lunch|dinner|khana)\s+)?(?:banana|banane)\b|\b(?:how many|kitne|kitni|kitna) (?:tiffin|meals?|lunch|dinner)\b/.test(text);
   if(prep&&!hasQuantity&&!writeAmount&&(capacity||/\b(?:can|could) (?:we|you|i)\b/.test(text)))return {kind:'capacity-query'};
   if(prep&&!capacity&&!writeAmount)return {kind:'prep'};
@@ -1131,7 +1153,7 @@ function classifyIntent(text,raw,{negated,capacity,direction,select,confirmation
   if(select)return {kind:'select'};
   if(capacity)return {kind:'capacity'};
   if(direction===-1||(direction===1&&/\b(roz|se|subscription|daily|har din)\b/.test(text)))return {kind:'revision'};
-  if(/\b(order|chahiye|want|need|book|reserve|bhejo)\b/.test(text))return {kind:'order'};
+  if(/\b(order|chahiye|want|need|book|reserve|bhejo)\b/.test(text)||(/\badd\b/.test(text)&&mealsOrOrders&&hasQuantity))return {kind:'order'};
   return {kind:null};
 }
 function matches(text, customers) {
@@ -1160,11 +1182,10 @@ function parseLocal(raw,customers,date) {
   const lunch=/\b(lunch|dopahar)\b/.test(text);
   const meal=dinner&&!lunch?'dinner':lunch&&!dinner?'lunch':null;
   let candidates=matches(text,customers);
-  const confirmation=/^(?:(?:haan[ ,]+)?(?:confirm|pakka)\s+(?:karo|kar\s+do)|yes[ ,]+confirm)[.!?।… ]*$/.test(text);
   const unmatchedLocality=/\bsector\s+\d+\b/.test(text)&&!candidates.length;
   const localities=customers.filter(p=>candidates.includes(p.id)).map(p=>numberedSector(normalize(p.locality))).filter(area=>/\d/.test(area)).sort((a,b)=>b.length-a.length);
   const withoutLocalities=localities.reduce((rest,area)=>rest.replace(bounded(area,'gu'),' '),text);
-  const numberText=withoutLocalities.replace(/\b\d{4}-\d\d-\d\d\b/g,'').replace(/\bsector\s*\d+\b/g,'').replace(/\b(12:30|1:30|8:00)\s*(pm)?/g,'').replace(/\b(?:kar\s+do|do\s+(?:you|we|they|i|it))\b/g,'');
+  const numberText=stripVerbDo(withoutLocalities).replace(/\b\d{4}-\d\d-\d\d\b/g,'').replace(/\bsector\s*\d+\b/g,'').replace(/\b(12:30|1:30|8:00)\s*(pm)?/g,'').replace(/\bdo\s+(?:you|we|they|i|it)\b/g,'');
   const numbers=(numberText.match(/\b[a-z0-9]+\b/g)||[]).map(quantityWord).filter(n=>Number.isSafeInteger(n)&&n>0);
   const unique=[...new Set(numbers)];
   const direction=/\b(kam|less|reduce|remove|minus|fewer|decrease)\b/.test(text)?-1:/\b(zyada|increase|add|more|extra)\b/.test(text)?1:null;
@@ -1177,10 +1198,23 @@ function parseLocal(raw,customers,date) {
     (/\bextra\b/.test(text)&&Boolean(meal&&numbers.length)&&/\?$/.test(text));
   const select = /\b(split|dono|both|full|later slot wala|late slot wala|later wala|late wala|pooch|ask the customer)\b/.test(text)?'full':/\b(partial|sirf early|early only|only early|early wala)\b/.test(text)?'partial':null;
   const preferred=/\b(early|12:30)\b/.test(text)&&!select?'early':/\b(later|late|1:30)\b/.test(text)&&!select?'late':null;
-  const explicitCustomer=raw.match(/(?:customer\s*[:=]|customer ka naam\s+|naam\s+|for\s+)([\p{L}][\p{L} .'-]{1,45})\s*$/iu)?.[1]?.trim();
-  const intent=classifyIntent(text,raw,{negated,capacity,direction,select,confirmation,hasQuantity:numbers.length>0});
+  let explicitCustomer=raw.match(/(?:customer\s*[:=]|customer ka naam\s+|naam\s+|for\s+)([\p{L}][\p{L} .'-]{1,45})\s*$/iu)?.[1]?.trim();
+  if(explicitCustomer&&new RegExp('^(?:'+dayPhrase+'|'+mealPhrase+')$').test(normalize(explicitCustomer)))explicitCustomer=undefined;
+  const intent=classifyIntent(text,raw,{negated,capacity,direction,select,hasQuantity:numbers.length>0});
   if(intent.kind==='customer-query'||intent.kind==='customer-delete')candidates=lookupCustomers(intent.name,customers);
-  else if(!intent.kind&&!candidates.length&&!unmatchedLocality)candidates=lookupCustomers(text.replace(/[.!?।…]+$/u,''),customers);
+  else if(intent.kind==='order'&&!unmatchedLocality&&!candidates.length){
+    const recipient=text.replace(new RegExp('^(?:'+dayPhrase+')\\s+'),'').match(/^([\p{L}\p{M} .’'-]{1,60}) ke liye\b/u)?.[1];
+    if(recipient){
+      candidates=lookupCustomers(recipient,customers);
+      explicitCustomer=originalPhrase(raw,recipient);
+    }
+  }else if(!intent.kind&&!candidates.length&&!unmatchedLocality)candidates=lookupCustomers(text.replace(/[.!?।…]+$/u,''),customers);
+  if(intent.kind==='payment-record'){
+    const payer=text.replace(new RegExp('^(?:'+dayPhrase+')\\s+'),'').match(/^(.+?) ne\b/u)?.[1]
+      ??text.match(/\bfrom\s+(.+?)(?=\s+(?:today|tomorrow|aaj|kal|parson|on \d{4}-\d{2}-\d{2})\b|[.!?।]?$)/u)?.[1];
+    if(payer&&!unmatchedLocality&&!/\bsector \d+\b/.test(text))candidates=lookupCustomers(payer,customers);
+    return {...intent,date:day,dateConflict,candidates,amount:paymentAmount(numberText)};
+  }
   return {...intent,date:day,meal,qty:unique.length===1?unique[0]:null,
     scope,direction,candidates,select,preferred,explicitCustomer,correction,
     unsureQty:unique.length>1,dateConflict,dateOptions,scopeConflict,unmatchedLocality,mealConflict:dinner&&lunch,negated};
@@ -1193,6 +1227,10 @@ const slotPrefixes={
 // Stage 3: Bind only the field the current prompt is asking for.
 function bindActiveSlot(raw,parsed,slot){
   if(!slot||parsed.negated)return null;
+  if(slot==='payment-amount'){
+    const text=normalize(trimSpeechOpening(raw)).replace(/[!?।…]+$/u,'').replace(/\.$/u,'');
+    return /^(?:amount(?: is)?\s+)?₹?\s*(?:[\d,.]+|[a-z]+)(?:\s+(?:rupees?|rupaye|rupaya))?$/.test(text)?paymentAmount(text):null;
+  }
   if(slot==='qty')return !parsed.unsureQty&&!parsed.unmatchedLocality&&parsed.qty<=999?parsed.qty:null;
   if(slot==='date')return !parsed.dateConflict?parsed.date:null;
   if(slot==='meal')return !parsed.mealConflict?parsed.meal:null;
@@ -1208,7 +1246,8 @@ function canUseLocal(parsed,draft) {
   // Explicit conflicts are best resolved by asking the user.
   if(parsed.dateConflict||parsed.scopeConflict||parsed.mealConflict||parsed.unsureQty||parsed.unmatchedLocality)return true;
   const {kind,date,meal,qty,scope,direction,candidates,select,preferred,correction,explicitCustomer}=parsed;
-  if(kind==='capacity'||kind==='order')return Boolean(date&&meal&&qty);
+  if(kind==='order')return Boolean(qty&&(date&&meal||candidates.length||explicitCustomer));
+  if(kind==='capacity')return Boolean(date&&meal&&qty);
   if(kind==='revision')return Boolean(date&&qty&&scope&&direction&&candidates.length);
   return Boolean(draft&&(date||meal||qty||scope||direction||candidates.length||select||preferred||explicitCustomer||correction));
 }
@@ -1245,10 +1284,13 @@ const groupMessagePrefix=/^(?:sab(?:hi)?\s*ko\s+(?:msg|message)\s+bhej\s+(?:do|d
 
 function whatsappIntent(raw) {
   const words=whatsappKey(raw);
-  const reminder=/\b(remind(?:er|ers)?|outstanding|unpaid|baki|baaki|pending payment)\b|रिमाइंडर|बकाया|याद दिला/.test(words);
-  if(reminder&&(/\b(payment|payments|bill|unpaid|paise|outstanding|baki|baaki)\b|भुगतान|पैसे|बकाया/.test(words)))return {kind:'reminders'};
   const groupMessage=groupMessagePrefix.test(words);
   const channel=/\bwhats\s*app\b|व्हाट्सऐप|व्हाट्सएप|वॉट्सऐप/u;
+  const paymentTopic=/\b(payments?|bills?|unpaid|paise|outstanding|baki|baaki)\b|भुगतान|पैसे|बकाया/.test(words);
+  const reminderCue=/\bremind(?:er|ers)?\b|रिमाइंडर|याद दिला/.test(words);
+  const sendBalance=!groupMessage&&!/\bgroup\b|ग्रुप|समूह/.test(words)&&
+    /\b(?:send|bhej\w*)\b|भेज/.test(words)&&/\b(?:outstanding|unpaid|baki|baaki)\b|बाकी|बकाया/.test(words);
+  if(paymentTopic&&(reminderCue||sendBalance))return {kind:'reminders'};
   if(!groupMessage&&(!channel.test(words)||!(/\b(group|broadcast|announcement|announce|sabko|everyone|send|bhej\w*|share)\b|ग्रुप|समूह|भेज|सबको|बताओ/.test(words))))return null;
   const content=whatsappText(raw).trim();
   const spokenBody=content.match(/(?:\b(?:ki|that)\b|(?:^|\s)कि)\s+(.+)/isu)?.[1];
@@ -1374,7 +1416,7 @@ function readyWhatsAppReply(row,db,base,defaultDate) {
   const lunch=/\b(lunch|dopahar)\b/.test(value), dinner=/\b(dinner|shaam|raat)\b/.test(value);
   const meal=lunch===dinner?null:lunch?'lunch':'dinner';
   const date=chosen.date??defaultDate;
-  const numbers=value.replace(/\b\d{4}-\d\d-\d\d\b|\b\d{1,2}:[0-5]\d\b/g,'').match(/\b[a-z0-9]+\b/g)??[];
+  const numbers=stripVerbDo(value).replace(/\b\d{4}-\d\d-\d\d\b|\b\d{1,2}:[0-5]\d\b/g,'').match(/\b[a-z0-9]+\b/g)??[];
   const quantities=[...new Set(numbers.map(quantityWord).filter(n=>Number.isSafeInteger(n)&&n>0))];
   const qty=quantities.length===1?quantities[0]:null;
   const request={...reply,meal,date,qty};
@@ -1448,6 +1490,11 @@ const initials=name=>name.split(/\s+/).slice(0,2).map(word=>word[0]).join('').to
 const sum=rows=>rows.reduce((n,row)=>n+row.qty,0);
 // UI copy only. English keys and their Hinglish/Hindi equivalents.
 const copy={
+  '{0} · {1} tiffin':['{0} · {1} tiffin','{0} · {1} टिफिन'],
+  '{0} · {1} tiffins':['{0} · {1} tiffin','{0} · {1} टिफिन'],
+  'Open Orders to review a saved order.':['Saved order dekhne ke liye Orders kholein.','सहेजा गया ऑर्डर देखने के लिए ऑर्डर खोलें।'],
+  'Pausing or resuming subscriptions by voice is not available yet.':['Voice se subscription pause ya resume abhi nahi kar sakte.','आवाज़ से सदस्यता रोकने या फिर शुरू करने की सुविधा अभी उपलब्ध नहीं है।'],
+  'Listen again or type the amount.':['Rakam fir se boliye ya type karein.','रकम फिर से बोलें या लिखें।'],
   'Delete customer':['Customer hatayein','ग्राहक हटाएँ'],
   'Delete {0}?':['{0} ko hatayein?','{0} को हटाएँ?'],
   'Existing orders and payments will stay in your records.':['Purane aur tay orders aur payments record mein rahenge.','मौजूदा ऑर्डर और भुगतान रिकॉर्ड में रहेंगे।'],
@@ -1943,7 +1990,7 @@ function customerMatches(){
 }
 function customerView() {
   const people=customerMatches();
-  return '<div class="customer-search-wrap"><label class="field" for="customer-search">'+t('Find a customer')+'</label><input id="customer-search" type="search" autocomplete="off" placeholder="'+esc(t('Search by name or area'))+'" value="'+esc(customerQuery)+'"></div><p id="customer-count" class="fine list-count" role="status" aria-live="polite">'+t('{0} customers',people.length)+'</p><div id="customer-list">'+customerList(people)+'</div>'+(activeCustomers().length?'':'<div class="actions">'+button('Add customer','add-customer','primary')+'</div>');
+  return '<div class="customer-search-wrap"><label class="field" for="customer-search">'+t('Find a customer')+'</label><input id="customer-search" type="search" autocomplete="off" placeholder="'+esc(t('Search by name or area'))+'" value="'+esc(customerQuery)+'"></div><div class="actions">'+button('Add customer','add-customer','primary')+'</div><p id="customer-count" class="fine list-count" role="status" aria-live="polite">'+t('{0} customers',people.length)+'</p><div id="customer-list">'+customerList(people)+'</div>';
 }
 function customerList(people=customerMatches()){
   if(!people.length)return '<p class="empty fine">'+t(activeCustomers().length?'No matching customers. Try another name or area.':'No customers yet')+'</p>';
@@ -2205,17 +2252,19 @@ function refresh(voice=true) {
   if (!draft) return;
   draft.ready=false;
   const show=(title,msg,opts)=>announce(l(title),msg,{speak:voice,followUp:!opts?.error,...opts});
+  const orderCustomer=draft.kind==='order'&&(draft.customer==='new'?draft.newName:person(db(),draft.customer)?.name);
+  const orderNote=orderCustomer&&draft.qty?l(draft.qty===1?'{0} · {1} tiffin':'{0} · {1} tiffins',orderCustomer,draft.qty):'';
   if(!validDate(draft.date)&&draft.dateOptions?.length) {
     const dates=draft.dateOptions;
-    return show('Delivery date',dateQuestion(dates),{choices:()=>dates.map(date=>button(dateLabel(date,true),'pick-date','choice outline',date)),field:'date'});
+    return show('Delivery date',dateQuestion(dates),{choices:()=>dates.map(date=>button(dateLabel(date,true),'pick-date','choice outline',date)),field:'date',note:orderNote});
   }
   if(draft.kind==='revision'&&draft.scopeConflict&&!draft.scope)return show('How often?',l('One day or every day until month-end?'),{choices:()=>[button('One day','scope','choice outline','once'),button('Through month-end','scope','choice outline','recurring')]});
   if (draft.kind==='revision' && !draft.customer) {
     const ids=draft.candidates?.length?draft.candidates:activeCustomers().filter(p=>p.end).map(p=>p.id);
     return show('Choose a customer',l(ids.length===2&&ids.every(id=>person(db(),id)?.name.endsWith(' Sharma'))?'Which Sharma ji?':'Which daily tiffin customer?'),{customerPrompt:true,...(ids.length<=4?{choices:()=>customerChoices(ids)}:{field:'customer'})});
   }
-  if(!validDate(draft.date)||draft.date<today()) return show('Delivery date',l('Which day?'),{choices:()=>[button('Today','pick-date','choice outline',today()),button('Tomorrow','pick-date','choice outline',addDays(today(),1))],field:'date'});
-  if(!draft.meal) return show('Choose a meal',l('Lunch or dinner?'),{choices:()=>[button('Lunch','pick-meal','choice outline','lunch'),button('Dinner','pick-meal','choice outline','dinner')]});
+  if(!validDate(draft.date)||draft.date<today()) return show('Delivery date',l('Which day?'),{choices:()=>[button('Today','pick-date','choice outline',today()),button('Tomorrow','pick-date','choice outline',addDays(today(),1))],field:'date',note:orderNote});
+  if(!draft.meal) return show('Choose a meal',l('Lunch or dinner?'),{choices:()=>[button('Lunch','pick-meal','choice outline','lunch'),button('Dinner','pick-meal','choice outline','dinner')],note:orderNote});
   if(!Number.isSafeInteger(draft.qty)||draft.qty<=0) return show('Check the quantity',l(draft.kind==='revision'?'How many tiffins should change?':'How many tiffins?'),{field:'qty'});
   if(draft.kind==='revision') {
     if(!draft.scope)return show('How often?',l('One day or every day until month-end?'),{choices:()=>[button('One day','scope','choice outline','once'),button('Through month-end','scope','choice outline','recurring')]});
@@ -2614,6 +2663,43 @@ async function handle(raw,signal={}) {
     return;
   }
   if(pending)return;
+  if(p.kind==='saved-order-cancel'){
+    const message='Open Orders to review a saved order.';
+    if(draft)setSpeech('notice',message);
+    else announce(l('Review orders'),l(message),{controls:false,extraAction:()=>button('Orders','open-saved-orders','outline',p.date||'')});
+    return;
+  }
+  if(p.kind==='subscription-pause'||p.kind==='subscription-resume'){
+    setSpeech('notice','Pausing or resuming subscriptions by voice is not available yet.');
+    return;
+  }
+  if(p.kind==='payment-record'){
+    const conflictingAmount=(signal.alternates||[]).some(alternate=>{
+      const other=parseLocal(alternate,activeCustomers(),date);
+      return other.kind==='payment-record'&&other.amount!==null&&other.amount!==p.amount;
+    });
+    beginVoicePayment(p,questionable||conflictingAmount?null:p.amount,date);
+    return;
+  }
+  if(draft?.kind==='payment-customer'&&!p.kind&&!p.negated&&!questionable){
+    const matches=p.candidates.filter(id=>draft.candidates.includes(id));
+    if(matches.length===1){choosePaymentCustomer(matches[0]);return;}
+  }
+  if(draft?.kind==='payment'&&!draft.ready&&!p.kind&&(signal.voice||signal.edited)){
+    const amount=bindActiveSlot(command,p,'payment-amount');
+    if(amount!==null){
+      const conflicting=(signal.alternates||[]).some(text=>{
+        const other=bindActiveSlot(text,p,'payment-amount');
+        return other!==null&&other!==amount;
+      });
+      if(!questionable&&!conflicting){
+        draft.amount=amount;
+        $('#payment-amount').value=String(amount);
+        setSpeech('filled','Field filled. Check it and continue.');
+      }else setSpeech('notice','Listen again or type the amount.');
+      return;
+    }
+  }
   if(p.kind==='customer-add'){beginCustomer(p.name);return;}
   if(p.kind==='customer-delete'){
     clearDraft();
@@ -2636,7 +2722,7 @@ async function handle(raw,signal={}) {
     if(!p.dateConflict&&(p.kind!=='customer-query'||p.candidates.length===1))showKitchenQuery(p,p.date||date);
     return;
   }
-  if(draft && ['delivery','payment','whatsapp-draft','whatsapp-import','reminders','customer-phone','customer-create','customer-delete'].includes(draft.kind))return;
+  if(draft && ['delivery','payment','payment-customer','whatsapp-draft','whatsapp-import','reminders','customer-phone','customer-create','customer-delete'].includes(draft.kind))return;
   if(draft?.ready && ['decision','status'].includes(draft.kind))return;
   if(p.negated){
     if(!draft){dateClarification=[];queryAfterDate=null;suggestCommands();}
@@ -2837,6 +2923,29 @@ function reviewDelivery(id) {
   announce(l('Mark delivery complete?'),()=>person(db(),row.customer).name+' · '+t('{0} meals at {1}',row.qty,batches[row.batch].time)+' · '+dateLabel(row.date)+'.',
     {speak:false,controls:false});
   $('#assistant [data-act="confirm"]')?.focus({preventScroll:true});
+}
+function beginVoicePayment(parsed,amount,base){
+  clearDraft();
+  const date=parsed.dateConflict?'':parsed.date||base;
+  const month=(date||base).slice(0,7);
+  const candidates=parsed.candidates.length?parsed.candidates:activeCustomers().map(customer=>customer.id);
+  if(!candidates.length){announce(l('Record payment'),l('No customers yet'),{controls:false});return;}
+  draft={kind:'payment-customer',candidates,date,month,amount};
+  if(parsed.candidates.length===1){choosePaymentCustomer(candidates[0]);return;}
+  const sharmas=parsed.candidates.length===2&&candidates.every(id=>person(db(),id)?.name.endsWith(' Sharma'));
+  const choices=()=>candidates.map(id=>{
+    const customer=person(db(),id);
+    return customer&&!customer.deleted?button('<strong>'+esc(customer.name)+'</strong><small>'+esc(customer.locality)+'</small>',
+      'pick-payment-customer','choice outline',id):'';
+  });
+  announce(l('Record payment'),()=>[amount?money(amount):'',t(sharmas?'Which Sharma ji?':'Which customer?')].filter(Boolean).join(' · '),
+    {controls:false,choices,followUp:true});
+}
+function choosePaymentCustomer(id){
+  if(draft?.kind!=='payment-customer'||!draft.candidates.includes(id)||!activeCustomers().some(customer=>customer.id===id))return;
+  const {date,month,amount}=draft;
+  draft={kind:'payment',customer:id,date,month,amount};
+  if(date&&amount!==null)reviewPayment(true);else renderPayment();
 }
 function renderPayment(error='') {
   const customer=person(db(),draft.customer);
@@ -3126,7 +3235,17 @@ document.addEventListener('click',async e=>{
     if(active==='settings'){active='home';render();}
     mic.scrollIntoView({block:'center',behavior:'instant'});
     mic.focus({preventScroll:true});
+    await startSpeech();
     return;
+  }
+  if(act==='open-saved-orders'){
+    clearDraft();
+    const day=validDate(arg)?arg:today();
+    ordersFromHome=active==='home';
+    active=day===today()?'today':'tomorrow';
+    customDate=day===today()||day===addDays(today(),1)?'':day;
+    deliveryFilter='all';
+    render();window.scrollTo(0,0);$('#heading h1')?.focus({preventScroll:true});return;
   }
   if(act==='speak-back'){
     clearDraft();active='home';ordersFromHome=false;customDate='';deliveryFilter='all';
@@ -3218,6 +3337,7 @@ document.addEventListener('click',async e=>{
     draft={kind:'payment',customer:arg,month,date:today().startsWith(month)?today():'',amount:''};
     renderPayment();return;
   }
+  if(act==='pick-payment-customer'){choosePaymentCustomer(arg);return;}
   if(act==='review-payment'&&draft?.kind==='payment'){reviewPayment();return;}
   if(act==='review-again'){reviewAgain();return;}
   if(act==='replay'){say(lastReply);return;}

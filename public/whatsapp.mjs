@@ -1,5 +1,5 @@
 import {addDays,batches,bill,lastClosedMonth,money,normalizePhone,pendingOrderPlan,validDate} from './model.mjs';
-import {normalize,quantityWord} from './parse.mjs';
+import {normalize,quantityWord,stripVerbDo} from './parse.mjs';
 
 const whatsappText=value=>value.normalize('NFC').replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g,'').replace(/[\u00a0\u202f]/g,' ');
 const whatsappKey=value=>whatsappText(value).toLocaleLowerCase('en-IN').replace(/\s+/g,' ').trim();
@@ -8,10 +8,13 @@ const groupMessagePrefix=/^(?:sab(?:hi)?\s*ko\s+(?:msg|message)\s+bhej\s+(?:do|d
 
 export function whatsappIntent(raw) {
   const words=whatsappKey(raw);
-  const reminder=/\b(remind(?:er|ers)?|outstanding|unpaid|baki|baaki|pending payment)\b|रिमाइंडर|बकाया|याद दिला/.test(words);
-  if(reminder&&(/\b(payment|payments|bill|unpaid|paise|outstanding|baki|baaki)\b|भुगतान|पैसे|बकाया/.test(words)))return {kind:'reminders'};
   const groupMessage=groupMessagePrefix.test(words);
   const channel=/\bwhats\s*app\b|व्हाट्सऐप|व्हाट्सएप|वॉट्सऐप/u;
+  const paymentTopic=/\b(payments?|bills?|unpaid|paise|outstanding|baki|baaki)\b|भुगतान|पैसे|बकाया/.test(words);
+  const reminderCue=/\bremind(?:er|ers)?\b|रिमाइंडर|याद दिला/.test(words);
+  const sendBalance=!groupMessage&&!/\bgroup\b|ग्रुप|समूह/.test(words)&&
+    /\b(?:send|bhej\w*)\b|भेज/.test(words)&&/\b(?:outstanding|unpaid|baki|baaki)\b|बाकी|बकाया/.test(words);
+  if(paymentTopic&&(reminderCue||sendBalance))return {kind:'reminders'};
   if(!groupMessage&&(!channel.test(words)||!(/\b(group|broadcast|announcement|announce|sabko|everyone|send|bhej\w*|share)\b|ग्रुप|समूह|भेज|सबको|बताओ/.test(words))))return null;
   const content=whatsappText(raw).trim();
   const spokenBody=content.match(/(?:\b(?:ki|that)\b|(?:^|\s)कि)\s+(.+)/isu)?.[1];
@@ -137,7 +140,7 @@ function readyWhatsAppReply(row,db,base,defaultDate) {
   const lunch=/\b(lunch|dopahar)\b/.test(value), dinner=/\b(dinner|shaam|raat)\b/.test(value);
   const meal=lunch===dinner?null:lunch?'lunch':'dinner';
   const date=chosen.date??defaultDate;
-  const numbers=value.replace(/\b\d{4}-\d\d-\d\d\b|\b\d{1,2}:[0-5]\d\b/g,'').match(/\b[a-z0-9]+\b/g)??[];
+  const numbers=stripVerbDo(value).replace(/\b\d{4}-\d\d-\d\d\b|\b\d{1,2}:[0-5]\d\b/g,'').match(/\b[a-z0-9]+\b/g)??[];
   const quantities=[...new Set(numbers.map(quantityWord).filter(n=>Number.isSafeInteger(n)&&n>0))];
   const qty=quantities.length===1?quantities[0]:null;
   const request={...reply,meal,date,qty};

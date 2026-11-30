@@ -19,6 +19,8 @@ const scriptWords = {
   स्टेटस:'status', स्थिति:'status', बिल:'bill', बैलेंस:'balance', बकाया:'balance', भुगतान:'payment', पेमेंट:'payment', पेमेंट्स:'payment',
   कमाई:'earnings', ऑर्डर:'order', ऑर्डर्स:'order', लंबित:'pending', पेंडिंग:'pending', दिखाओ:'dikhao', बताइये:'bataiye', बाकी:'baaki',
   क्या:'kya', कौनसी:'kaunsi', कौनसे:'kaunse', कब:'kab', को:'ko', डिलीट:'delete', हटा:'hata', हटाओ:'hatao', हटाएँ:'hatao', हटाएं:'hatao',
+  लिए:'liye', ने:'ne', दे:'de', दिए:'diye', दिये:'diye', दिया:'diya', रुपये:'rupaye', रुपए:'rupaye', रुपया:'rupaya', पैसे:'paise',
+  बता:'bata', भेज:'bhej', बढ़ा:'badha', बढ़ा:'badha', बंद:'band', शुरू:'shuru',
   व्हाट्सऐप:'whatsapp', व्हाट्सएप:'whatsapp', व्हाट्सअप:'whatsapp', रद्द:'radd', वापस:'wapas', लो:'lo'
 };
 const quantities = {ek:1,one:1,do:2,two:2,teen:3,tin:3,three:3,char:4,chaar:4,four:4,paanch:5,panch:5,five:5,chhe:6,six:6,saat:7,seven:7,aath:8,eight:8,nau:9,nine:9,das:10,ten:10,gyarah:11,eleven:11,barah:12,twelve:12,terah:13,thirteen:13,chaudah:14,chauda:14,fourteen:14,pandrah:15,pandra:15,fifteen:15,bees:20,bis:20,twenty:20,pachis:25,pachchis:25,tees:30,thirty:30};
@@ -97,14 +99,26 @@ function lookupCustomers(name,customers){
   return (exact.length?exact:customers.filter(customer=>customer.name.split(/\s+/).some(part=>nameKey(part)===key))).map(customer=>customer.id);
 }
 
+// "Do" makes these verbs imperative. It is a number in "do tiffin".
+export const stripVerbDo=text=>text.replace(/\b(kar|bata|bhej|badha|hata|de)\s+do\b/g,'$1');
+const currencyNumber=/\b\d[\d,]*\d\b/g;
+const ungroupMoney=text=>text.replace(currencyNumber,group=>
+  /^(?:\d{1,3}(?:,\d{3})+|\d{1,2}(?:,\d{2})*,\d{3})$/.test(group)?group.replaceAll(',',''):group);
+function paymentAmount(text){
+  if(/\b(?:negative|minus)\b|-\s*(?:₹\s*)?\d|\d\.\d/.test(text))return null;
+  const matches=ungroupMoney(text).match(/\d+|[a-z]+/g)??[];
+  const amounts=matches.map(quantityWord).filter(amount=>amount!==null);
+  return amounts.length===1&&Number.isSafeInteger(amounts[0])&&amounts[0]>0?amounts[0]:null;
+}
+
 // Stage 2: Require a query shape before classifying writes. A question mark alone is no intent.
-function classifyIntent(text,raw,{negated,capacity,direction,select,confirmation,hasQuantity}) {
-  if(/^(cancel|discard|radd)[.!? ]*$/.test(text))return {kind:'cancel'};
-  if(/^(undo( that)?|wapas lo)[.!? ]*$/.test(text))return {kind:'undo'};
-  if(confirmation)return {kind:'confirm'};
-  if(/^(replay|repeat|fir se bolo)[.!? ]*$/.test(text))return {kind:'replay'};
-  if(negated)return {kind:null};
+function classifyIntent(text,raw,{negated,capacity,direction,select,hasQuantity}) {
   const phrase=text.replace(/[.!?।…]+$/u,'').trim();
+  if(/^(?:(?:cancel|discard)(?: that)?|radd)$/.test(phrase))return {kind:'cancel'};
+  if(/^(?:undo(?: that)?|wapas lo|last change undo kar do)$/.test(phrase))return {kind:'undo'};
+  if(/^(?:(?:haan[ ,]+)?(?:confirm|pakka)\s+(?:karo|kar\s+do)|yes[ ,]+confirm|confirm)$/.test(phrase))return {kind:'confirm'};
+  if(/^(replay|repeat|fir se bolo)$/.test(phrase))return {kind:'replay'};
+  if(negated)return {kind:null};
   const removal=phrase.match(/^(?:delete|remove|hatao) (?:the )?customer(?: (.+))?$/u)
     ??phrase.match(/^customer (?:delete(?: kar do| karo)?|hatao|hata do)(?: (.+))?$/u)
     ??phrase.match(/^(?:customer )?(.+?) ko (?:customer list se )?(?:delete(?: kar do| karo)?|hatao|hata do)$/u)
@@ -113,6 +127,14 @@ function classifyIntent(text,raw,{negated,capacity,direction,select,confirmation
   const add=phrase.match(/^(?:(?:can you |could you )?add (?:a |one |ek )?(?:new |naya )?customer(?:\s+(?:named|called|name is|naam(?: hai)?))?|(?:ek |one )?(?:new |naya )?customer\s+(?:add(?:\s+(?:kar do|karo|karna hai))?|jodo))(?=\s|$)(?:\s+(.*))?$/u)
     ??phrase.match(/^(.+?) ko (?:new |naya )?customer (?:add(?: kar do| karo)?|jodo)$/u);
   if(add)return {kind:'customer-add',name:add[1]?originalPhrase(raw,add[1]):''};
+  const mealsOrOrders=/\b(?:orders?|tiffin|meals?|lunch|dinner)\b/.test(phrase);
+  if(mealsOrOrders&&/\b(?:cancel|radd)\b/.test(phrase))return {kind:'saved-order-cancel'};
+  if(/\b(?:pause|suspend)\b/.test(phrase)||mealsOrOrders&&/\bband kar(?: do|o)?\b/.test(phrase))return {kind:'subscription-pause'};
+  if(/\bresume\b/.test(phrase)||mealsOrOrders&&/\b(?:fir )?shuru karo\b/.test(phrase))return {kind:'subscription-resume'};
+
+  const paymentInstruction=/^(?:(?:can you|could you) )?(?:record|log|enter|note)\b/.test(phrase)&&/\b(?:payment|rupees?|rupaye|rupaya)\b|₹/.test(phrase);
+  const paidStatement=!mealsOrOrders&&/\bne\s+₹?\s*[\d,.]+(?:\s+(?:rupees?|rupaye|rupaya))?\s+(?:de\s+)?(?:diye|diya)\b/.test(phrase);
+  if(paymentInstruction||paidStatement)return {kind:'payment-record'};
 
   const count='(?:how many|kitne|kitni|kitna)';
   const subject='(?:tiffin|meals?|lunch|dinner|orders? status|payment status|orders?|status|bill|balance|payment)';
@@ -127,8 +149,8 @@ function classifyIntent(text,raw,{negated,capacity,direction,select,confirmation
     return {kind:'customer-query',name:originalPhrase(raw,customerName)};
   const writeAmount=/\b(?:add|kam|reduce|extra|more|zyada|order|reserve|book|chahiye|want)\b/.test(text);
   if(/\b(?:hisaab|hisab)\s+(?:batao|bataiye|dikhao|bata do)\b|\b(?:today['’]s totals|daily totals|earnings?|sales|revenue)\b/.test(text))return {kind:'report'};
-  if(!writeAmount&&/\b(?:payments?|payments? received|paise mile|balance due)\b/.test(text))return {kind:'payments-query'};
-  if(/\b(?:(?:pending|open|unconfirmed) orders?|orders? (?:pending|awaiting|waiting)|kitne orders? baaki|(?:how many|show|what are) (?:my |the )?orders?|status of (?:my |the )?orders?)\b/.test(text))return {kind:'orders-query'};
+  if(!writeAmount&&/\b(?:payments?|paise (?:mile|baaki|baki)|balance due|unpaid balances?)\b/.test(text))return {kind:'payments-query'};
+  if(/\b(?:(?:pending|open|unconfirmed) orders?|orders? (?:pending|awaiting|waiting)|kitne orders? baaki|(?:how many|show|what are) (?:my |the )?orders?|status of (?:my |the )?orders?|(?:naya|naye) orders? (?:hai|hain|kya))\b/.test(text))return {kind:'orders-query'};
   const prep=/\b(?:kitna|kitne|kitni)\s+(?:(?:tiffin|lunch|dinner|khana)\s+)?(?:banana|banane)\b|\b(?:how many|kitne|kitni|kitna) (?:tiffin|meals?|lunch|dinner)\b/.test(text);
   if(prep&&!hasQuantity&&!writeAmount&&(capacity||/\b(?:can|could) (?:we|you|i)\b/.test(text)))return {kind:'capacity-query'};
   if(prep&&!capacity&&!writeAmount)return {kind:'prep'};
@@ -136,7 +158,7 @@ function classifyIntent(text,raw,{negated,capacity,direction,select,confirmation
   if(select)return {kind:'select'};
   if(capacity)return {kind:'capacity'};
   if(direction===-1||(direction===1&&/\b(roz|se|subscription|daily|har din)\b/.test(text)))return {kind:'revision'};
-  if(/\b(order|chahiye|want|need|book|reserve|bhejo)\b/.test(text))return {kind:'order'};
+  if(/\b(order|chahiye|want|need|book|reserve|bhejo)\b/.test(text)||(/\badd\b/.test(text)&&mealsOrOrders&&hasQuantity))return {kind:'order'};
   return {kind:null};
 }
 function matches(text, customers) {
@@ -165,11 +187,10 @@ export function parseLocal(raw,customers,date) {
   const lunch=/\b(lunch|dopahar)\b/.test(text);
   const meal=dinner&&!lunch?'dinner':lunch&&!dinner?'lunch':null;
   let candidates=matches(text,customers);
-  const confirmation=/^(?:(?:haan[ ,]+)?(?:confirm|pakka)\s+(?:karo|kar\s+do)|yes[ ,]+confirm)[.!?।… ]*$/.test(text);
   const unmatchedLocality=/\bsector\s+\d+\b/.test(text)&&!candidates.length;
   const localities=customers.filter(p=>candidates.includes(p.id)).map(p=>numberedSector(normalize(p.locality))).filter(area=>/\d/.test(area)).sort((a,b)=>b.length-a.length);
   const withoutLocalities=localities.reduce((rest,area)=>rest.replace(bounded(area,'gu'),' '),text);
-  const numberText=withoutLocalities.replace(/\b\d{4}-\d\d-\d\d\b/g,'').replace(/\bsector\s*\d+\b/g,'').replace(/\b(12:30|1:30|8:00)\s*(pm)?/g,'').replace(/\b(?:kar\s+do|do\s+(?:you|we|they|i|it))\b/g,'');
+  const numberText=stripVerbDo(withoutLocalities).replace(/\b\d{4}-\d\d-\d\d\b/g,'').replace(/\bsector\s*\d+\b/g,'').replace(/\b(12:30|1:30|8:00)\s*(pm)?/g,'').replace(/\bdo\s+(?:you|we|they|i|it)\b/g,'');
   const numbers=(numberText.match(/\b[a-z0-9]+\b/g)||[]).map(quantityWord).filter(n=>Number.isSafeInteger(n)&&n>0);
   const unique=[...new Set(numbers)];
   const direction=/\b(kam|less|reduce|remove|minus|fewer|decrease)\b/.test(text)?-1:/\b(zyada|increase|add|more|extra)\b/.test(text)?1:null;
@@ -182,10 +203,23 @@ export function parseLocal(raw,customers,date) {
     (/\bextra\b/.test(text)&&Boolean(meal&&numbers.length)&&/\?$/.test(text));
   const select = /\b(split|dono|both|full|later slot wala|late slot wala|later wala|late wala|pooch|ask the customer)\b/.test(text)?'full':/\b(partial|sirf early|early only|only early|early wala)\b/.test(text)?'partial':null;
   const preferred=/\b(early|12:30)\b/.test(text)&&!select?'early':/\b(later|late|1:30)\b/.test(text)&&!select?'late':null;
-  const explicitCustomer=raw.match(/(?:customer\s*[:=]|customer ka naam\s+|naam\s+|for\s+)([\p{L}][\p{L} .'-]{1,45})\s*$/iu)?.[1]?.trim();
-  const intent=classifyIntent(text,raw,{negated,capacity,direction,select,confirmation,hasQuantity:numbers.length>0});
+  let explicitCustomer=raw.match(/(?:customer\s*[:=]|customer ka naam\s+|naam\s+|for\s+)([\p{L}][\p{L} .'-]{1,45})\s*$/iu)?.[1]?.trim();
+  if(explicitCustomer&&new RegExp('^(?:'+dayPhrase+'|'+mealPhrase+')$').test(normalize(explicitCustomer)))explicitCustomer=undefined;
+  const intent=classifyIntent(text,raw,{negated,capacity,direction,select,hasQuantity:numbers.length>0});
   if(intent.kind==='customer-query'||intent.kind==='customer-delete')candidates=lookupCustomers(intent.name,customers);
-  else if(!intent.kind&&!candidates.length&&!unmatchedLocality)candidates=lookupCustomers(text.replace(/[.!?।…]+$/u,''),customers);
+  else if(intent.kind==='order'&&!unmatchedLocality&&!candidates.length){
+    const recipient=text.replace(new RegExp('^(?:'+dayPhrase+')\\s+'),'').match(/^([\p{L}\p{M} .’'-]{1,60}) ke liye\b/u)?.[1];
+    if(recipient){
+      candidates=lookupCustomers(recipient,customers);
+      explicitCustomer=originalPhrase(raw,recipient);
+    }
+  }else if(!intent.kind&&!candidates.length&&!unmatchedLocality)candidates=lookupCustomers(text.replace(/[.!?।…]+$/u,''),customers);
+  if(intent.kind==='payment-record'){
+    const payer=text.replace(new RegExp('^(?:'+dayPhrase+')\\s+'),'').match(/^(.+?) ne\b/u)?.[1]
+      ??text.match(/\bfrom\s+(.+?)(?=\s+(?:today|tomorrow|aaj|kal|parson|on \d{4}-\d{2}-\d{2})\b|[.!?।]?$)/u)?.[1];
+    if(payer&&!unmatchedLocality&&!/\bsector \d+\b/.test(text))candidates=lookupCustomers(payer,customers);
+    return {...intent,date:day,dateConflict,candidates,amount:paymentAmount(numberText)};
+  }
   return {...intent,date:day,meal,qty:unique.length===1?unique[0]:null,
     scope,direction,candidates,select,preferred,explicitCustomer,correction,
     unsureQty:unique.length>1,dateConflict,dateOptions,scopeConflict,unmatchedLocality,mealConflict:dinner&&lunch,negated};
@@ -198,6 +232,10 @@ const slotPrefixes={
 // Stage 3: Bind only the field the current prompt is asking for.
 export function bindActiveSlot(raw,parsed,slot){
   if(!slot||parsed.negated)return null;
+  if(slot==='payment-amount'){
+    const text=normalize(trimSpeechOpening(raw)).replace(/[!?।…]+$/u,'').replace(/\.$/u,'');
+    return /^(?:amount(?: is)?\s+)?₹?\s*(?:[\d,.]+|[a-z]+)(?:\s+(?:rupees?|rupaye|rupaya))?$/.test(text)?paymentAmount(text):null;
+  }
   if(slot==='qty')return !parsed.unsureQty&&!parsed.unmatchedLocality&&parsed.qty<=999?parsed.qty:null;
   if(slot==='date')return !parsed.dateConflict?parsed.date:null;
   if(slot==='meal')return !parsed.mealConflict?parsed.meal:null;
@@ -213,7 +251,8 @@ export function canUseLocal(parsed,draft) {
   // Explicit conflicts are best resolved by asking the user.
   if(parsed.dateConflict||parsed.scopeConflict||parsed.mealConflict||parsed.unsureQty||parsed.unmatchedLocality)return true;
   const {kind,date,meal,qty,scope,direction,candidates,select,preferred,correction,explicitCustomer}=parsed;
-  if(kind==='capacity'||kind==='order')return Boolean(date&&meal&&qty);
+  if(kind==='order')return Boolean(qty&&(date&&meal||candidates.length||explicitCustomer));
+  if(kind==='capacity')return Boolean(date&&meal&&qty);
   if(kind==='revision')return Boolean(date&&qty&&scope&&direction&&candidates.length);
   return Boolean(draft&&(date||meal||qty||scope||direction||candidates.length||select||preferred||explicitCustomer||correction));
 }
