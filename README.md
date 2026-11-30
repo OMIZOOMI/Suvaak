@@ -1,68 +1,107 @@
-# Suvaak
+<div align="center">
+  <img src="assets/brand/suvaak-icon.svg" width="84" height="84" alt="">
+  <h1>Suvaak · सुवाक्</h1>
+  <p><strong>Run your tiffin kitchen by voice.</strong></p>
+  <p>Manage meals, customers, and payments in English, Hinglish, or Hindi.</p>
+  <p>
+    <a href="https://suvaak.onrender.com/"><strong>Open the live app</strong></a>
+    &nbsp; · &nbsp;
+    <a href="#try-the-sample-kitchen">Try the sample kitchen</a>
+    &nbsp; · &nbsp;
+    <a href="#run-locally">Run locally</a>
+  </p>
+  <sub>Built for Scaler × Wispr Flow Build for Bharat · Livelihoods and small business</sub>
+</div>
 
-Start with **Node.js 22.9 or later**. The demo runs with zero API keys and no `.env` file.
+---
+
+## Run locally
+
+Use **Node.js 22.9 or later**. The default demo requires no secrets or `.env` file.
 
 ```sh
 npm install
 npm run dev
 ```
 
-Open http://localhost:4173. A fresh kitchen starts at zero. Tap **Speak to Suvaak** and say “Add customer Gita,” or choose **Try sample kitchen** to run the demo below. Use **Type instead** if your browser cannot use the mic.
+Open [localhost:4173](http://localhost:4173/) and say **“Add customer Gita.”**
 
-Suvaak is a mobile-first demo workspace for home kitchens. It stores confirmed changes and Undo history in this browser, separately from your profile, language, theme and voice preferences. Today and Tomorrow follow Asia/Kolkata.
+## One request changes tomorrow’s kitchen
 
-## Project layout
+A home-kitchen owner is busy cooking when Sharma ji asks for two fewer lunch tiffins from tomorrow. She needs to know which Sharma, change the cooking and delivery counts, and update the bill estimate. In Suvaak, she says the request, checks the proposed change, and confirms it.
 
+<p align="center">
+  <img src="assets/readme/home.jpg" alt="Suvaak Home showing sample kitchen meal counts, orders that need attention, and the Speak to Suvaak button" width="300">
+  &nbsp;
+  <img src="assets/readme/review.jpg" alt="Suvaak review showing Rajesh Sharma from Sector 14, his daily tiffins changing from four to two, and the estimated bill change before confirmation" width="300">
+</p>
+
+## Try the sample kitchen
+
+Open the [live app](https://suvaak.onrender.com/) and choose **Try sample kitchen**. A fresh workspace starts at zero, so you can also say **“Add customer Om”** and build up your own kitchen. If the browser mic is unavailable, enter the same commands under **Type instead**.
+
+1. Tap **Speak to Suvaak** and say **“Sharma ji ke kal se do lunch tiffin kam karo.”**
+2. When Suvaak asks which Sharma, say **“Sector 14 wale”** or tap **Rajesh Sharma · Sector 14**.
+3. Look for **4 → 2**, the effective dates, and the estimated bill change. Tap **Confirm change** or say **“Confirm”** while the review is open.
+4. Tap **Undo** or say **“Last change undo kar do”** to restore the previous kitchen plan.
+
+| Try next | What Suvaak does |
+| --- | --- |
+| **“Aaj kitna banana hai?”** | Reads today’s total and the lunch and dinner breakdown. |
+| **“Koi naya order hai kya?”** | Shows how many orders need review and how many are waiting for a reply. |
+| **“Om ke liye ek tiffin add karo”** | Keeps Om and the quantity, then asks for date and meal. Add Om first if you want to use a saved customer. Confirmation holds the meal while you wait for a reply. |
+| **“Kal 20 extra lunch kar sakte hain?”** | Checks lunch capacity and shows the available delivery slots. |
+| **“Sharma ji ne 1500 de diye”** | Keeps ₹1,500 while you choose which Sharma. Review the proposed balance change before recording the payment. |
+| **“Sabko msg bhej do ki kal lunch 30 minute late hoga”** | Prepares an editable WhatsApp update. Tap **Open WhatsApp**, choose the group, and send from WhatsApp. |
+
+The four tabs keep meal counts, orders, customer details, and monthly payments separate. From **Orders → WhatsApp**, paste a group reply such as `Isha Kapoor: 2 lunch` and review the proposed order before applying it. Ask for **“Unpaid customers ko payment reminder bhej do”** to prepare reminders for a closed billing month.
+
+## How it works
+
+```mermaid
+flowchart LR
+    A["Speak or type"] --> B["Normalize transcript"]
+    B --> C["Determine intent and fill active fields"]
+    C --> D{"Read or change?"}
+    D -->|Read| E["Show the answer"]
+    D -->|Change| F["Review the proposed change"]
+    F -->|Confirm| G["Save in this browser"]
+    G -->|Undo| H["Restore the previous state"]
 ```
-app/                 Standalone browser demo
-assets/brand/        Canonical brand assets
-public/              Browser-delivered application files
-src/                 Server, build, and asset-loading code
-test/                Automated tests
+
+- **Browser voice.** Speech recognition and spoken replies use browser and device services. Voice availability depends on the browser and its permissions, and speech recognition may need an internet connection. **Heard** lets you edit the transcript before submitting it.
+- **Local workspace.** The live app interprets commands in the browser. Customer records, payments, and Undo history stay in that browser. Today and Tomorrow use India Standard Time. Pasted WhatsApp replies stay on-device.
+- **Kitchen preferences.** Open **Profile & Settings** to change language, switch Light or Dark, choose and test a readback voice, or replay setup and the spotlight guide. **Start fresh** and **Load sample kitchen** ask before replacing your workspace.
+
+## Project and checks
+
+```sh
+npm test
+npm run build
 ```
 
-Run the checks from the repository root:
+| Path | Purpose |
+| --- | --- |
+| [`public/parse.mjs`](public/parse.mjs) | Transcript normalization, intent matching, and guided replies |
+| [`public/model.mjs`](public/model.mjs) | Orders, capacity, billing, browser storage, and Undo |
+| [`public/app.mjs`](public/app.mjs) | Workspace, onboarding, and voice controls |
+| [`public/whatsapp.mjs`](public/whatsapp.mjs) | Announcement drafts, reply import, and reminders |
+| [`src/`](src/) · [`test/`](test/) | Build and optional server code, plus automated tests |
 
-    npm test
-    npm run build
+## Deploy to Render
 
-The build also refreshes the standalone demo at `app/index.html`.
+Connect this repository and the `main` branch to a **Render Static Site**.
 
-## Render Static Site
+| Setting | Value |
+| --- | --- |
+| Build command | `npm run build` |
+| Publish directory | `app` |
 
-Create a **Static Site** in Render, connect `OMIZOOMI/Suvaak`, and select the `main` branch. Use these settings and deploy:
+The build refreshes `app/index.html` for static hosting and `dist/server/index.js` for server deployments. Use the hosted HTTPS URL when testing the mic on a phone.
 
-    Build Command: npm run build
-    Publish Directory: app
+<details>
+<summary>Optional server interpreter</summary>
 
-The generated site runs locally in the browser without API keys, a Node server, or a parser API. Open the HTTPS URL in a browser that supports speech recognition and allow microphone access. Speech recognition is provided by the browser, may require a network connection, and depends on device and language support. **Type instead** is available if speech isn’t supported. Test the microphone and WhatsApp handoff on the phone you’ll use for the demo.
+The server can use Coarena for unresolved commands if you copy [`.env.example`](.env.example) to `.env` and set `COARENA_API_KEY`. `COARENA_MODEL` is optional. The key stays on the server. The standalone Render build uses Suvaak’s local interpreter.
 
-The language selector changes both the UI and recognition language. Hinglish and Hindi use hi-IN recognition. English uses en-IN. Accent recognition and spoken replies depend on the browser's speech service, permissions and installed voices.
-
-To enable the Coarena interpreter, copy .env.example to .env and set COARENA_API_KEY. COARENA_MODEL is optional. Without it, the server selects a model from the authenticated catalog. The prototype also has a local interpreter so the seeded demos and editable fields work if the model API is unavailable. Only the server uses the API key. Profile & Settings shows whether the server has a key configured, not whether the live service has been verified.
-
-## Profile & Settings
-
-Use the gear in the top-right header to edit your kitchen profile, choose Light or Dark, switch language, and toggle automatic spoken replies. The readiness card explains microphone support and the server's Coarena configuration.
-
-Use **Replay guide** to see the spotlight tour again. **Start fresh (0 tiffins)** and **Load sample kitchen** ask before replacing saved kitchen data.
-
-Tap the mic during a spoken reply to interrupt and speak. **Heard** shows the recognized text and lets you edit and submit it. **Listen after a question** is off by default. When enabled, it opens a five-second reply window after a clarification. Saved changes still need an explicit confirmation, and opening WhatsApp requires a tap.
-
-Demo & Safety shows the recent undoable changes without inventing timestamps. Reset demo data requires a separate confirmation, restores the sample records, clears Undo history and preserves preferences. It cannot be undone.
-
-For a phone on the same Wi-Fi network, start the dev server with:
-
-    CHALAO_HOST=0.0.0.0 npm run dev
-
-Open the Mac's LAN IP with port 4173. Plain HTTP on a LAN may prevent mobile microphone access; use a secure HTTPS deployment for the live voice demo.
-
-## Demo
-
-- Type or say “Kal 20 extra lunch kar sakte hain?” then “Later slot wala option. Customer se pooch lo.” Choose a customer, review the draft, and confirm. Open Orders for Tomorrow to simulate acceptance or decline. Share opens the device share sheet or copies the draft for manual sending.
-- Type or say “Sharma ji ke kal se do tiffin kam.” Pick Sector 14, review the daily counts and bill, and confirm. Try “Undo that” or tap Undo. Spoken confirmation is available only while a confirmation is visible.
-- Say “Sabko WhatsApp group mein bhej do ki aaj lunch mein rajma chawal aur 4 roti hai, 11:30 tak confirm kar dein.” Review the draft, save it, and tap **Open WhatsApp** or **Copy**. Choose the group and send in WhatsApp. Undo removes the draft from Suvaak.
-- Open **Orders → WhatsApp** and paste group replies, for example \`Aarav Mehta: yes\` when Aarav has one held order or \`Isha Kapoor: 2 lunch\`. Review the selected order updates before applying them. Replies stay on the device. Use day/month/year for ambiguous exported timestamps. Choose a default order date for undated requests.
-- Say “Unpaid customers ko payment reminder bhej do.” Choose a customer for a closed month and review the exact amount. Copy the reminder or open their WhatsApp chat if you’ve saved a number. A clean demo includes two sample balances from the last closed month.
-- In Orders → Delivery batches, use To deliver or Delivered to filter the selected date. Open a batch and mark a confirmed order delivered on or after its scheduled date.
-- In Payments, select the billing month, expand a customer and choose Money received, and enter a whole-rupee amount and a payment date within that month. Confirming reduces the balance. Undo can reverse either change.
+</details>
