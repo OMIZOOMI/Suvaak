@@ -923,7 +923,7 @@ function apply(db,action,minDate=today()) {
   } else if(action.kind==='whatsapp-draft') {
     const message=action.message?.trim();
     if(!message||message.length>2000)throw Error('Enter a WhatsApp draft of up to 2,000 characters.');
-    next.whatsappDrafts=[{id:newId(),message,createdAt:new Date().toISOString(),opened:false},...(next.whatsappDrafts??[])].slice(0,20);
+    next.whatsappDrafts=[{id:newId(),message,createdAt:new Date().toISOString(),opened:action.opened===true},...(next.whatsappDrafts??[])].slice(0,20);
   } else if(action.kind==='whatsapp-opened') {
     const draft=next.whatsappDrafts?.find(entry=>entry.id===action.id);
     if(draft)draft.opened=true;
@@ -1345,6 +1345,10 @@ const initials=name=>name.split(/\s+/).slice(0,2).map(word=>word[0]).join('').to
 const sum=rows=>rows.reduce((n,row)=>n+row.qty,0);
 // UI copy only. English keys and their Hinglish/Hindi equivalents.
 const copy={
+  'Send this message?':['Yeh message bhejein?','यह संदेश भेजें?'],
+  'Yes, open WhatsApp':['Haan, WhatsApp kholein','हाँ, व्हाट्सऐप खोलें'],
+  'Cancel and speak again':['Cancel karke fir bolein','रद्द करें और फिर बोलें'],
+  'Review the message, then open WhatsApp to choose your group and send.':['Message dekh lein. Fir WhatsApp kholkar group chunein aur bhejein.','संदेश देख लें। फिर व्हाट्सऐप खोलकर समूह चुनें और भेजें।'],
   'Your kitchen starts here':['Yahin se kitchen shuru karein','अपनी रसोई यहाँ से शुरू करें'],
   'Speak to get started':['Bolkar shuru karein','बोलकर शुरू करें'],
   'Try sample kitchen':['Sample kitchen try karein','नमूना रसोई आज़माएँ'],
@@ -2019,6 +2023,7 @@ function renderAssistant() {
   const {title,text,error,choices,summary,controls,field,saved,notice,note,preview,primary,extraAction}=dialogue;
   const choiceList=resolve(choices), detail=resolve(summary);
   const ready=!!draft?.ready, editing=draft&&isCommand(draft.kind)&&!ready;
+  const cancelButton=draft?.kind==='whatsapp-draft'?button('Cancel and speak again','announcement-retry','outline'):button('Cancel','cancel','outline');
   const edit=draft&&(editing||(ready&&(isCommand(draft.kind)||['payment','status'].includes(draft.kind))))&&field!=='all'?button('Edit details','edit-details','outline'):'';
   const helpers=controls?button('Replay','replay','outline')+button('Edit transcript','edit','outline'):'';
   const more=ready?detail+'<div class="actions">'+edit+helpers+'</div>':'<div class="actions">'+edit+helpers+'</div>';
@@ -2033,7 +2038,7 @@ function renderAssistant() {
     (note?'<p class="confirmation-note">'+esc(resolve(note))+'</p>':'')+
     (!ready?detail:'')+(choiceList.length?'<div class="button-row">'+choiceList.join('')+'</div>':'')+
     (editing&&field?fields(field):'')+
-    (ready?'<div class="actions confirmation-actions">'+button(primary,'confirm','primary')+resolve(extraAction)+button('Cancel','cancel','outline')+'</div>':
+    (ready?'<div class="actions confirmation-actions">'+button(primary,'confirm','primary')+resolve(extraAction)+cancelButton+'</div>':
       '<div class="actions">'+resolve(extraAction)+(draft?button('Cancel','cancel','subtle'):button('Close','dismiss','subtle'))+'</div>')+
     details+'</div>';
 }
@@ -2567,7 +2572,7 @@ async function commit(action) {
       action.kind==='customer-create'?'Customer added.':
       action.kind==='customer-phone'?'Customer number updated.':
       action.status==='confirmed'?'Order confirmed. Cooking counts and bill updated.':'Order closed. Any reserved capacity is available again.';
-    const title=action.kind==='undo'?'Change undone':action.kind==='whatsapp-draft'?'Draft saved':'Saved';
+    const title=action.kind==='undo'?'Change undone':action.kind==='whatsapp-draft'?'WhatsApp opened':'Saved';
     const savedDraftId=action.kind==='whatsapp-draft'?db().whatsappDrafts[0].id:null;
     const extraAction=action.kind==='whatsapp-draft'?()=>{
       const entry=db().whatsappDrafts?.find(item=>item.id===savedDraftId);
@@ -2591,12 +2596,15 @@ async function commit(action) {
     announce(l('Review before saving'),e.message,{error:true,choices:[]});
   }
 }
-async function confirm() {
+async function confirm(openWhatsApp=false) {
   if(!draft?.ready||pending)return;
   let action;
   if(draft.kind==='whatsapp-draft'){
-    action={kind:draft.kind,expected:draft.expected,message:draft.message};
-    if(!draft.message.trim()){renderAnnouncement('Enter a WhatsApp draft of up to 2,000 characters.');return;}
+    if(!openWhatsApp){setSpeech('error','Review the message, then open WhatsApp to choose your group and send.');return;}
+    const message=draft.message.trim();
+    if(!message||message.length>2000){renderAnnouncement('Enter a WhatsApp draft of up to 2,000 characters.');return;}
+    window.open(whatsappLink(message),'_blank','noopener,noreferrer');
+    action={kind:draft.kind,message,opened:true};
   }else if(draft.kind==='whatsapp-import'){
     const items=draft.rows.filter(row=>row.kind&&draft.selectedKeys.has(row.key))
       .map(({key,kind,customer,date,meal,qty,group})=>({key,kind,customer,date,meal,qty,group}));
@@ -2720,8 +2728,9 @@ function announcementNotes(meta){
 function renderAnnouncement(error=''){
   const preview=()=>'<p id="announcement-notes" class="fine">'+esc(announcementNotes(draft.meta))+'</p>'+
     '<label class="field whatsapp-field">'+t('Announcement message')+'<textarea id="announcement-message" maxlength="2000" rows="6">'+esc(draft.message)+'</textarea></label>'+whatsappFeedback();
-  ready(l('Group announcement'),()=>announcementNotes(draft.meta)||t('Edit the message before saving.'),'',error?l(error):'',preview,
-    {primary:'Save draft',error:Boolean(error),speak:!error,controls:false,extraAction:()=>button('Copy','whatsapp-copy-draft','outline')});
+  const instruction=l('Review the message, then open WhatsApp to choose your group and send.');
+  ready(l('Send this message?'),instruction,'',error?l(error):instruction,preview,
+    {primary:'Yes, open WhatsApp',error:Boolean(error),speak:!error,controls:false,extraAction:()=>button('Copy','whatsapp-copy-draft','outline')});
 }
 function showImportReview(error=''){
   const prior=draft?.kind==='whatsapp-import'?draft.selectedKeys:null;
@@ -2836,7 +2845,6 @@ $('#assistant').addEventListener('input',e=>{
   if(e.target.id!=='announcement-message'||draft?.kind!=='whatsapp-draft')return;
   draft.message=e.target.value;
   draft.meta=announcementDraft({type:draft.announcement,message:draft.message},language(),preferences.kitchenName,today());
-  lastReply=announcementNotes(draft.meta)||t('Edit the message before saving.');
   $('#announcement-notes').textContent=announcementNotes(draft.meta);
 });
 $('#view').addEventListener('toggle',e=>{
@@ -2994,7 +3002,12 @@ document.addEventListener('click',async e=>{
   if(act==='retry'){if(Recognition)startSpeech();else{transcript.value=lastInput;focusTranscript();}return;}
   if(act==='edit'){transcript.value=lastInput;focusTranscript();return;}
   if(act==='cancel'){clearDraft();announce(l('Draft discarded'),l('Your change was cancelled.'),{controls:false,notice:true,speak:false});return;}
-  if(act==='confirm'){await confirm();return;}
+  if(act==='announcement-retry'&&draft?.kind==='whatsapp-draft'){
+    clearDraft();renderAssistant();updateHeard('');
+    if(!Recognition)transcript.value='';
+    await startSpeech();return;
+  }
+  if(act==='confirm'){await confirm(true);return;}
   if(act==='review'){reviewDecision(arg);return;}
   if(act==='decision'&&draft?.kind==='decision'){
     const {id}=draft;

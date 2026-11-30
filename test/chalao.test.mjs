@@ -222,7 +222,7 @@ async function clientHarness({initial=[['chalao-workspace-v1',JSON.stringify({db
     if(storageBlocked&&key==='chalao-settings-v1')throw new Error('Storage blocked');
     storage.set(key,value);
   }};
-  const window={addEventListener(){},scrollTo(){},...speech};
+  const window={addEventListener(){},scrollTo(){},open(){},...speech};
   if(onboarding)for(const selector of ['#welcome-setup','#welcome-guide']){
     Object.assign(stub(selector),{open:false,showModal(){this.open=true;},close(){this.open=false;}});
   }
@@ -438,10 +438,8 @@ test('client command controls run both scenarios from review through persisted u
   await send('Sabko WhatsApp group mein bhej do ki aaj lunch mein rajma chawal aur 4 roti hai, 11:30 tak confirm kar dein',{voice:true});
   assert.match(stub('#assistant').innerHTML,/11:30 tak jawab dein/);
   assert.match(stub('#assistant').innerHTML,/rajma chawal aur 4 roti/);
-  await send('yes confirm?',{voice:true,confidence:0.9});
-  const entry=readState(browserStorage).db.whatsappDrafts[0];
+  await click('confirm');
   assert.match(stub('#assistant').innerHTML,/api\.whatsapp\.com\/send\?text=/);
-  await click('whatsapp-open',entry.id);
   assert.equal(readState(browserStorage).db.whatsappDrafts[0].opened,true);
   await click('undo');
   assert.deepEqual(readState(browserStorage).db,beforeWhatsApp.db);
@@ -597,6 +595,25 @@ test('readback ranks voices by locale and quality, then honors a saved device vo
   await click('test-voice');
   assert.equal(utterances.at(-1).voice,english);
   assert.equal(utterances.at(-1).rate,0.95);
+});
+
+test('WhatsApp announcement can be re-recorded or opened directly from its preview',async()=>{
+  const opened=[], heardAgain=[];
+  class MockRecognition { start(){heardAgain.push(true);} }
+  const {send,click,stub,browserStorage,registry}=await clientHarness({localOnly:true,
+    speech:{SpeechRecognition:MockRecognition,open:url=>opened.push(url)}});
+  await send('Sabko msg bhej do ki lunch is at noon');
+  assert.match(stub('#assistant').innerHTML,/data-act="confirm".*data-act="announcement-retry"/);
+  await send('yes confirm',{voice:true});
+  assert.equal(opened.length,0);
+  await click('announcement-retry');
+  assert.equal(heardAgain.length,1);
+  assert.equal(readState(browserStorage).db.whatsappDrafts,undefined);
+  await send('Sabko msg bhej do ki lunch is at noon');
+  registry.get('#assistantinput')({target:{id:'announcement-message',value:'Lunch is at 1 pm.'}});
+  await click('confirm');
+  assert.equal(new URL(opened[0]).searchParams.get('text'),'Lunch is at 1 pm.');
+  assert.equal(readState(browserStorage).db.whatsappDrafts[0].opened,true);
 });
 
 test('a mic tap requests audio access before recognition and ignores a grant after navigation',async()=>{

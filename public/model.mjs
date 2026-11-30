@@ -190,7 +190,7 @@ export function apply(db,action,minDate=today()) {
   } else if(action.kind==='whatsapp-draft') {
     const message=action.message?.trim();
     if(!message||message.length>2000)throw Error('Enter a WhatsApp draft of up to 2,000 characters.');
-    next.whatsappDrafts=[{id:newId(),message,createdAt:new Date().toISOString(),opened:false},...(next.whatsappDrafts??[])].slice(0,20);
+    next.whatsappDrafts=[{id:newId(),message,createdAt:new Date().toISOString(),opened:action.opened===true},...(next.whatsappDrafts??[])].slice(0,20);
   } else if(action.kind==='whatsapp-opened') {
     const draft=next.whatsappDrafts?.find(entry=>entry.id===action.id);
     if(draft)draft.opened=true;
