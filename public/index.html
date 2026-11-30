@@ -14,6 +14,12 @@
         document.querySelector('meta[name="theme-color"]').setAttribute('content', '#101C29');
       }
     } catch {}
+    try {
+      if (localStorage.getItem('suvaak-setup-v1') === 'pending' ||
+          (!localStorage.getItem('chalao-workspace-v1') && !localStorage.getItem('suvaak-guide-v1') && !localStorage.getItem('suvaak-setup-v1'))) {
+        document.documentElement.setAttribute('data-launch', '');
+      }
+    } catch { document.documentElement.setAttribute('data-launch', ''); }
   </script>
   <meta name="description" content="Suvaak is a voice-first workspace for your home kitchen.">
   <title>Suvaak · Kitchen workspace</title>
@@ -63,6 +69,54 @@
       <nav class="mobile-nav" id="mobile-nav" aria-label="Workspace"></nav>
     </main>
   </div>
+  <dialog id="welcome-setup" aria-labelledby="setup-title-0" aria-describedby="setup-progress">
+    <form id="setup-form">
+      <header class="setup-header">
+        <strong class="setup-brand" data-brand-name>Suvaak</strong>
+        <span id="setup-progress" class="sr-only"></span>
+        <div class="setup-dots" aria-hidden="true"><span></span><span></span><span></span></div>
+      </header>
+      <div class="setup-slides">
+        <section class="setup-slide" id="setup-slide-0">
+          <h1 id="setup-title-0" tabindex="-1" data-setup-copy="Choose your language">Choose your language</h1>
+          <p data-setup-copy="Use Suvaak in the language you speak.">Use Suvaak in the language you speak.</p>
+          <div class="setup-choices" role="group" aria-labelledby="setup-title-0">
+            <button type="button" id="setup-English" class="setup-option" data-act="setup-language" data-arg="English" aria-pressed="false"><span lang="en">English</span></button>
+            <button type="button" id="setup-Hinglish" class="setup-option" data-act="setup-language" data-arg="Hinglish" aria-pressed="true"><span lang="hi-Latn">Hinglish</span></button>
+            <button type="button" id="setup-Hindi" class="setup-option" data-act="setup-language" data-arg="Hindi" aria-pressed="false"><span lang="hi">हिंदी</span></button>
+          </div>
+        </section>
+        <section class="setup-slide" id="setup-slide-1" inert>
+          <h1 id="setup-title-1" tabindex="-1" data-setup-copy="Choose your appearance">Choose your appearance</h1>
+          <p data-setup-copy="Pick the look that’s easiest on your eyes.">Pick the look that’s easiest on your eyes.</p>
+          <div class="setup-choices setup-themes" role="group" aria-labelledby="setup-title-1">
+            <button type="button" id="setup-light" class="setup-option" data-act="setup-theme" data-arg="light" aria-pressed="true"><span class="setup-preview setup-preview-light" aria-hidden="true"><span></span><span></span></span><span data-setup-copy="Light Mode">Light Mode</span></button>
+            <button type="button" id="setup-dark" class="setup-option" data-act="setup-theme" data-arg="dark" aria-pressed="false"><span class="setup-preview setup-preview-dark" aria-hidden="true"><span></span><span></span></span><span data-setup-copy="Dark Mode">Dark Mode</span></button>
+          </div>
+        </section>
+        <section class="setup-slide" id="setup-slide-2" inert>
+          <h1 id="setup-title-2" tabindex="-1" data-setup-copy="Name your kitchen">Name your kitchen</h1>
+          <p data-setup-copy="Use your kitchen or owner name. You can leave both fields blank.">Use your kitchen or owner name. You can leave both fields blank.</p>
+          <div class="setup-choices">
+            <div class="field">
+              <label for="setup-kitchen" data-setup-copy="Kitchen or owner name">Kitchen or owner name</label>
+              <input id="setup-kitchen" maxlength="100" autocomplete="organization">
+            </div>
+            <div class="field">
+              <label for="setup-area"><span data-setup-copy="Location or area">Location or area</span> <span class="fine" data-setup-copy="Optional">Optional</span></label>
+              <input id="setup-area" maxlength="100" autocomplete="address-level2">
+            </div>
+          </div>
+        </section>
+      </div>
+      <p id="setup-error" class="setup-error" role="alert" hidden></p>
+      <footer class="setup-actions">
+        <button type="button" id="setup-skip" class="btn subtle" data-act="setup-skip" data-setup-copy="Skip">Skip</button>
+        <button type="button" id="setup-back" class="btn outline" data-act="setup-back" data-setup-copy="Back" hidden>Back</button>
+        <button type="submit" id="setup-next" class="btn primary">Next</button>
+      </footer>
+    </form>
+  </dialog>
   <dialog id="welcome-guide" aria-labelledby="guide-title" aria-describedby="guide-description">
     <div class="guide-shade guide-shade-top" aria-hidden="true"></div>
     <div class="guide-shade guide-shade-left" aria-hidden="true"></div>

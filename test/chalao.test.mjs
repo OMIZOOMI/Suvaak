@@ -163,7 +163,7 @@ import vm from 'node:vm';
 import {readFile} from 'node:fs/promises';
 import {randomUUID} from 'node:crypto';
 
-async function clientHarness({initial=[['chalao-workspace-v1',JSON.stringify({db:seed(today()),history:[],version:0})]],speech={},timers={},localOnly=false,guideModal=false}={}){
+async function clientHarness({initial=[['chalao-workspace-v1',JSON.stringify({db:seed(today()),history:[],version:0})]],speech={},timers={},localOnly=false,onboarding=false,storageBlocked=false}={}){
   const registry=new Map(), storage=new Map(initial), parseCalls=[];
   const nodes=new Map();
   const stub=selector=>{
@@ -175,9 +175,14 @@ async function clientHarness({initial=[['chalao-workspace-v1',JSON.stringify({db
     });
     return nodes.get(selector);
   };
-  const browserStorage={getItem:key=>storage.get(key),setItem:(key,value)=>storage.set(key,value)};
+  const browserStorage={getItem:key=>storage.get(key),setItem(key,value){
+    if(storageBlocked&&key==='chalao-settings-v1')throw new Error('Storage blocked');
+    storage.set(key,value);
+  }};
   const window={addEventListener(){},scrollTo(){},...speech};
-  if(guideModal)Object.assign(stub('#welcome-guide'),{open:false,showModal(){this.open=true;},close(){this.open=false;}});
+  if(onboarding)for(const selector of ['#welcome-setup','#welcome-guide']){
+    Object.assign(stub(selector),{open:false,showModal(){this.open=true;},close(){this.open=false;}});
+  }
   if(localOnly)stub('html').dataset.localOnly='true';
   const context=vm.createContext({
     window,navigator:{},document:{documentElement:stub('html'),querySelector:stub,querySelectorAll:()=>[],
@@ -602,10 +607,16 @@ test('new browser kitchens show zero meals, orders, customers and payments and c
 
 test('first launch guide advances, skips, persists and replays from Settings',async()=>{
   const timers=[];
-  const {stub,click,browserStorage,registry}=await clientHarness({initial:[],guideModal:true,timers:{setTimeout:(fn,delay)=>timers.push({fn,delay})}});
+  const {stub,click,browserStorage,registry}=await clientHarness({initial:[],onboarding:true,timers:{setTimeout:(fn,delay)=>timers.push({fn,delay})}});
   assert.equal(timers[0].delay,1000);
   assert.equal(stub('#welcome-guide').open,false);
-  timers[0].fn();
+  timers.shift().fn();
+  assert.equal(stub('#welcome-setup').open,true);
+  await click('setup-skip');
+  assert.equal(stub('#welcome-guide').open,false);
+  assert.equal(timers[0].delay,180);
+  timers.shift().fn();
+  assert.equal(stub('#welcome-setup').open,false);
   assert.equal(stub('#welcome-guide').open,true);
   assert.match(stub('#guide-card').innerHTML,/4 mein se 1/);
   await click('guide-next');
@@ -613,22 +624,90 @@ test('first launch guide advances, skips, persists and replays from Settings',as
   await click('guide-close');
   assert.equal(stub('#welcome-guide').open,false);
   assert.equal(browserStorage.getItem('suvaak-guide-v1'),'seen');
-  const returning=await clientHarness({initial:['chalao-workspace-v1','suvaak-guide-v1'].map(key=>[key,browserStorage.getItem(key)]),guideModal:true,timers:{setTimeout:()=>assert.fail('returning user guide scheduled')}});
+  const returning=await clientHarness({initial:['chalao-workspace-v1','suvaak-guide-v1','suvaak-setup-v1'].map(key=>[key,browserStorage.getItem(key)]),onboarding:true,timers:{setTimeout:()=>assert.fail('returning user onboarding scheduled')}});
   assert.equal(returning.stub('#welcome-guide').open,false);
   const reduced=[];
-  await clientHarness({initial:[],guideModal:true,speech:{matchMedia:()=>({matches:true})},timers:{setTimeout:(_,delay)=>reduced.push(delay)}});
+  await clientHarness({initial:[],onboarding:true,speech:{matchMedia:()=>({matches:true})},timers:{setTimeout:(_,delay)=>reduced.push(delay)}});
   assert.deepEqual(reduced,[0]);
   await click('settings-open');
-  await click('guide-replay');
+  await click('setup-replay');
+  assert.equal(stub('#welcome-setup').open,true);
+  registry.get('#welcome-setupcancel')({preventDefault(){}});
+  timers.shift().fn();
   assert.equal(stub('#welcome-guide').open,true);
   assert.match(stub('#guide-card').innerHTML,/4 mein se 1/);
+  let restoredFocus=false;
+  stub('[data-act="setup-replay"]').focus=()=>{restoredFocus=true;};
   registry.get('#welcome-guidecancel')({preventDefault(){}});
   assert.equal(stub('#welcome-guide').open,false);
   assert.equal(stub('#main-content').dataset.tab,'settings');
+  assert.equal(restoredFocus,true);
+});
+
+test('setup advances one slide at a time and saves language, theme and optional profile fields',async()=>{
+  const timers=[];
+  const {stub,click,browserStorage,registry}=await clientHarness({initial:[],onboarding:true,speech:{matchMedia:()=>({matches:true})},timers:{setTimeout:fn=>timers.push(fn)}});
+  const submit=()=>registry.get('#setup-formsubmit')({preventDefault(){}});
+  const step=()=>stub('#setup-form').dataset.step;
+  const key='chalao-settings-v1';
+  assert.equal(browserStorage.getItem('suvaak-setup-v1'),'pending');
+  const resumed=await clientHarness({initial:['chalao-workspace-v1','suvaak-setup-v1'].map(name=>[name,browserStorage.getItem(name)]),onboarding:true,timers:{setTimeout:fn=>fn()}});
+  assert.equal(resumed.stub('#welcome-setup').open,true);
+  timers.shift()();
+  assert.equal(step(),0);
+  assert.equal(stub('#setup-back').hidden,true);
+  assert.equal(stub('#setup-slide-1').inert,true);
+  await click('setup-language','Hindi');
+  assert.equal(stub('html').attrs.lang,'hi');
+  assert.equal(stub('#setup-Hindi').attrs['aria-pressed'],'true');
+  assert.equal(stub('#setup-next').textContent,'आगे');
+  submit();
+  assert.equal(step(),1);
+  assert.equal(stub('#setup-slide-0').inert,true);
+  assert.equal(stub('#setup-back').hidden,false);
+  await click('setup-theme','dark');
+  assert.equal(stub('html').attrs['data-theme'],'dark');
+  assert.equal(browserStorage.getItem(key),undefined);
+  submit();
+  assert.equal(step(),2);
+  assert.equal(stub('#setup-kitchen').placeholder,'घर की रसोई');
+  stub('#setup-kitchen').value='  Neha’s Kitchen  ';
+  stub('#setup-area').value='  Bhopal  ';
+  await click('setup-back');
+  assert.equal(step(),1);
+  submit();
+  assert.equal(stub('#setup-kitchen').value,'  Neha’s Kitchen  ');
+  submit();
+  const {language,theme,kitchenName,area}=JSON.parse(browserStorage.getItem(key));
+  assert.deepEqual({language,theme,kitchenName,area},{language:'Hindi',theme:'dark',kitchenName:'Neha’s Kitchen',area:'Bhopal'});
+  assert.equal(browserStorage.getItem('suvaak-setup-v1'),'complete');
+  assert.equal(stub('#welcome-setup').open,false);
+  assert.equal(stub('#welcome-guide').open,true);
+  assert.match(stub('#guide-card').innerHTML,/4 में से 1/);
+  assert.equal(timers.length,0);
+  assert.deepEqual(readState(browserStorage).db,{customers:[],records:[],payments:[]});
+  const returning=await clientHarness({initial:['chalao-workspace-v1','suvaak-setup-v1',key].map(name=>[name,browserStorage.getItem(name)]),onboarding:true,timers:{setTimeout:()=>assert.fail('completed setup scheduled')}});
+  assert.equal(returning.stub('html').attrs.lang,'hi');
+  assert.equal(returning.stub('html').attrs['data-theme'],'dark');
+  await returning.click('settings-open');
+  assert.match(returning.stub('#view').innerHTML,/Neha’s Kitchen/);
+});
+
+test('setup recovers from blocked preference storage and can continue for this visit',async()=>{
+  const {stub,click,registry}=await clientHarness({initial:[],onboarding:true,storageBlocked:true,speech:{matchMedia:()=>({matches:true})},timers:{setTimeout:fn=>fn()}});
+  await click('setup-language','English');
+  const submit=()=>registry.get('#setup-formsubmit')({preventDefault(){}});
+  submit();submit();submit();
+  assert.equal(stub('#welcome-setup').open,true);
+  assert.equal(stub('#setup-error').hidden,false);
+  assert.match(stub('#setup-error').textContent,/couldn’t be saved/);
+  await click('setup-skip');
+  assert.equal(stub('#welcome-guide').open,true);
+  assert.equal(stub('html').attrs.lang,'en');
 });
 
 test('sample bridge loads in one tap and replacing a kitchen needs confirmation',async()=>{
-  const {stub,click,browserStorage}=await clientHarness({initial:[],guideModal:true,timers:{setTimeout:()=>{}}});
+  const {stub,click,browserStorage}=await clientHarness({initial:[],onboarding:true,speech:{matchMedia:()=>({matches:true})},timers:{setTimeout:()=>{}}});
   const current=()=>readState(browserStorage).db;
   await click('try-sample');
   assert.equal(current().customers.length,14);
@@ -642,9 +721,10 @@ test('sample bridge loads in one tap and replacing a kitchen needs confirmation'
   assert.match(stub('#view').innerHTML,/id="reset-confirm"/);
   await click('reset-confirm');
   assert.deepEqual(current(),{customers:[],records:[],payments:[]});
-  await click('guide-replay');
+  await click('setup-replay');
+  await click('setup-skip');
   for(let i=0;i<3;i++)await click('guide-next');
-  assert.match(stub('#guide-card').innerHTML,/guide-fresh.*guide-sample/);
+  assert.match(stub('#guide-card').innerHTML,/guide-fresh[^>]*>[^<]*0 tiffin.*guide-sample/);
   await click('guide-sample');
   assert.match(stub('#view').innerHTML,/>58<.*Meals to prepare/);
 });

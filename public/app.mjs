@@ -39,7 +39,7 @@ const sum=rows=>rows.reduce((n,row)=>n+row.qty,0);
 // UI copy only. English keys and their Hinglish/Hindi equivalents.
 const copy={
   'Your kitchen starts here':['Yahin se kitchen shuru karein','अपनी रसोई यहाँ से शुरू करें'],
-  'Speak to add your first customer':['Pehla customer bolkar jodein','बोलकर पहला ग्राहक जोड़ें'],
+  'Speak to get started':['Bolkar shuru karein','बोलकर शुरू करें'],
   'Try sample kitchen':['Sample kitchen try karein','नमूना रसोई आज़माएँ'],
   'Try saying “Add customer Gita.”':['Bolkar dekhein “Add customer Gita.”','बोलकर देखें “ग्राहक जोड़ो गीता।”'],
   'No customers yet':['Abhi koi customer nahi hai','अभी कोई ग्राहक नहीं है'],
@@ -48,7 +48,17 @@ const copy={
   'Add customer':['Customer jodein','ग्राहक जोड़ें'],'Customer added.':['Customer jud gaya.','ग्राहक जोड़ दिया गया।'],
   'Enter a customer name.':['Customer ka naam likhein.','ग्राहक का नाम लिखें।'],
   'Review customer':['Customer check karein','ग्राहक की जानकारी जाँचें'],
-  'Replay guide':['Guide fir dekhein','गाइड फिर देखें'],'Start fresh':['Nayi shuruaat karein','नई शुरुआत करें'],
+  'Replay setup & guide':['Setup aur guide fir dekhein','सेटअप और गाइड फिर देखें'],
+  'Choose your language':['Apni language chunein','अपनी भाषा चुनें'],
+  'Use Suvaak in the language you speak.':['Suvaak apni boli mein use karein.','सुवाक् को अपनी बोली में इस्तेमाल करें।'],
+  'Choose your appearance':['Apni screen ka look chunein','अपनी स्क्रीन का रंग चुनें'],
+  'Pick the look that’s easiest on your eyes.':['Jo aankhon ko aaraam de, woh chunein.','जो रंग आँखों को आराम दे, उसे चुनें।'],
+  'Light Mode':['Light Mode','लाइट मोड'],'Dark Mode':['Dark Mode','डार्क मोड'],
+  'Name your kitchen':['Apni kitchen ka naam dein','अपनी रसोई का नाम रखें'],
+  'Use your kitchen or owner name. You can leave both fields blank.':['Kitchen ka ya apna naam dein. Dono jagah khaali bhi chhod sakte hain.','रसोई का या अपना नाम लिखें। दोनों जगह खाली भी छोड़ सकते हैं।'],
+  'Kitchen or owner name':['Kitchen ya owner ka naam','रसोई या मालिक का नाम'],
+  'e.g. Sector 14':['Jaise Sector 14','जैसे सेक्टर 14'],
+  'Settings couldn’t be saved. Try again or skip to continue for this visit.':['Settings save nahi hui. Fir try karein ya is baar aage badhne ke liye Skip karein.','पसंद सेव नहीं हुई। फिर कोशिश करें या इस बार आगे बढ़ने के लिए छोड़ें दबाएँ।'],
   'Start fresh (0 tiffins)':['Nayi shuruaat (0 tiffin)','नई शुरुआत (0 टिफिन)'],
   'Load sample kitchen':['Sample kitchen load karein','नमूना रसोई खोलें'],
   'Replace this kitchen?':['Is kitchen ko badlein?','यह रसोई बदलें?'],
@@ -312,13 +322,15 @@ function readPreferences(){
       theme:data.theme==='dark'?'dark':'light',language:['English','Hinglish','Hindi'].includes(data.language)?data.language:'Hinglish',voiceFeedback:data.voiceFeedback!==false,followUpListen:data.followUpListen===true};
   }catch{return {...defaults};}
 }
-let preferences=readPreferences();
+let preferences=readPreferences(), setupDraft=null;
 let settingsReturn='home', profileDraft={}, profileExpanded=false, settingsNotice='', settingsError=false, resetArmed=null, resetPending=false;
 let coarenaStatus='checking', micPermission='unknown', readinessVersion=0, settingsUndoPending=false;
-const language=()=>preferences.language;
+const language=()=>setupDraft?.language??preferences.language;
 function updateAppearance(){
-  document.documentElement?.setAttribute('data-theme',preferences.theme);
-  $('meta[name="theme-color"]')?.setAttribute('content',preferences.theme==='dark'?'#101C29':'#F1F6FA');
+  const theme=setupDraft?.theme??preferences.theme;
+  document.documentElement?.setAttribute('data-theme',theme);
+  document.documentElement?.setAttribute('lang',language()==='Hindi'?'hi':language()==='Hinglish'?'hi-Latn':'en');
+  $('meta[name="theme-color"]')?.setAttribute('content',theme==='dark'?'#101C29':'#F1F6FA');
   $('#language').value=language();
 }
 function savePreferences(patch){
@@ -338,11 +350,12 @@ const resolve=value=>typeof value==='function'?value():value;
 const dateLabel=(date,long=false)=>language()==='Hindi'?
   new Intl.DateTimeFormat('hi-IN',{timeZone:'UTC',weekday:long?'long':'short',day:'numeric',month:long?'long':'short'}).format(new Date(date+'T00:00:00Z')):pretty(date,long);
 
-const workspaceKey='chalao-workspace-v1', guideKey='suvaak-guide-v1';
+const workspaceKey='chalao-workspace-v1', guideKey='suvaak-guide-v1', setupKey='suvaak-setup-v1';
 function localValue(key){
   try{return localStorage.getItem(key);}catch{return null;}
 }
-const firstVisit=localValue(workspaceKey)==null&&!localValue(guideKey);
+const setupStatus=localValue(setupKey);
+const firstVisit=setupStatus==='pending'||(!setupStatus&&!localValue(guideKey)&&localValue(workspaceKey)==null);
 const emptyKitchen=()=>({customers:[],records:[],payments:[]});
 const readKitchen=()=>readState(undefined,emptyKitchen);
 const sampleKitchen=()=>{
@@ -358,7 +371,7 @@ let dateClarification=[], commandDate=null;
 const selectedDate=()=>active==='home'?(homeDay==='tomorrow'?addDays(today(),1):today()):customDate||(active==='tomorrow'?addDays(today(),1):today());
 const db=()=>state.db;
 const kitchenIsEmpty=({db,history})=>!db.customers.length&&!db.records.length&&!db.payments.length&&!db.whatsappDrafts?.length&&!history.length;
-const firstCustomerButton=(tone='primary')=>button('Speak to add your first customer','focus-first-mic',tone);
+const firstCustomerButton=(tone='primary')=>button('Speak to get started','focus-first-mic',tone);
 function orderGroups(rows){
   const groups=new Map();
   for(const row of rows){
@@ -391,7 +404,6 @@ function render() {
   updateAppearance();
   const tab=currentTab(), date=selectedDate(), dayView=active==='today'||active==='tomorrow';
   $('#main-content').dataset.tab=tab;
-  document.documentElement?.setAttribute('lang',language()==='Hindi'?'hi':language()==='Hinglish'?'hi-Latn':'en');
   document.title=t('Suvaak')+' · '+t('Kitchen workspace');
   document.querySelectorAll('[data-brand-name]').forEach(node=>{node.textContent=t('Suvaak');});
   for (const el of [$('#nav'),$('#mobile-nav')]) {
@@ -606,7 +618,7 @@ function settingsView(){
   const replacementLabel=resetArmed==='fresh'?'Start fresh (0 tiffins)':'Load sample kitchen';
   const reset=resetArmed?'<div class="reset-confirmation" role="group" aria-labelledby="reset-question"><h3 id="reset-question" tabindex="-1">'+t('Replace this kitchen?')+'</h3><p id="reset-warning">'+t('This replaces saved kitchen data and clears Undo history. Your profile and preferences stay.')+'</p><div class="actions"><button type="button" class="btn danger-button" id="reset-confirm" data-act="reset-confirm" aria-describedby="reset-warning" '+(resetPending?'disabled':'')+'>'+t(replacementLabel)+'</button><button type="button" class="btn outline" id="reset-cancel" data-act="reset-cancel" '+(resetPending?'disabled':'')+'>'+t('Cancel')+'</button></div></div>':
     '<div class="kitchen-settings-actions">'+(kitchenIsEmpty(state)?firstCustomerButton('outline')+button('Try sample kitchen','try-sample','primary'):'')+
-    button('Replay guide','guide-replay','outline')+button('Start fresh (0 tiffins)','reset-arm','outline','fresh')+
+    button('Replay setup & guide','setup-replay','outline')+button('Start fresh (0 tiffins)','reset-arm','outline','fresh')+
     button('Load sample kitchen','reset-arm','outline','sample')+'</div>';
   return '<div class="settings-stack"><div class="profile-hero"><span class="profile-avatar">'+icon('people')+'</span><div><h2>'+esc(kitchen)+'</h2>'+
     (preferences.ownerName?'<p>'+esc(preferences.ownerName)+'</p>':'')+(preferences.area?'<p class="profile-location">'+icon('pin')+esc(preferences.area)+'</p>':'')+'</div></div>'+
@@ -1424,6 +1436,7 @@ document.addEventListener('click',async e=>{
   if(!trigger)return;
   const {act,arg}=trigger.dataset;
   if(recognition||talking)stopSpeech();
+  if(act.startsWith('setup-')){setupAction(act,arg);return;}
   if(act.startsWith('guide-')){await guideAction(act);return;}
   if(act==='try-sample'){await switchKitchen('sample');return;}
   if(act==='focus-first-mic'){
@@ -1570,6 +1583,84 @@ document.addEventListener('click',async e=>{
 idle();
 render();
 
+const setup=$('#welcome-setup');
+const setupLanguages=['English','Hinglish','Hindi'], setupThemes=['light','dark'];
+const reducedMotion=()=>window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+let setupStep=0, setupClosing=false;
+
+function localizeSetup(){
+  updateAppearance();
+  $('#welcome-setup [data-brand-name]').textContent=t('Suvaak');
+  document.querySelectorAll('#welcome-setup [data-setup-copy]').forEach(node=>{node.textContent=t(node.dataset.setupCopy);});
+  $('#setup-progress').textContent=t('{0} of {1}',setupStep+1,3);
+  $('#setup-next').textContent=t(setupStep===2?'Continue':'Next');
+  $('#setup-kitchen').placeholder=t('Home Kitchen');
+  $('#setup-area').placeholder=t('e.g. Sector 14');
+  for(const option of [...setupLanguages,...setupThemes]){
+    $('#setup-'+option).setAttribute('aria-pressed',String(option===setupDraft.language||option===setupDraft.theme));
+  }
+}
+function showSetupStep(step){
+  setupStep=step;
+  for(let i=0;i<3;i++){
+    const slide=$('#setup-slide-'+i);
+    slide.inert=i!==step;
+    slide.dataset.position=i===step?'current':i<step?'before':'after';
+  }
+  $('#setup-form').dataset.step=step;
+  $('#setup-back').hidden=step===0;
+  setup.setAttribute('aria-labelledby','setup-title-'+step);
+  localizeSetup();
+  if(!setup.open)setup.showModal();
+  $('#setup-title-'+step).focus({preventScroll:true});
+}
+function showSetup(fromLaunch=false){
+  if(typeof setup?.showModal!=='function'||setup.open||guide.open)return;
+  setup.dataset.fromLaunch=String(fromLaunch);
+  setupDraft={language:preferences.language,theme:preferences.theme};
+  $('#setup-kitchen').value=preferences.kitchenName;
+  $('#setup-area').value=preferences.area;
+  $('#setup-error').hidden=true;
+  showSetupStep(0);
+}
+function finishSetup(skip=false){
+  if(setupClosing)return;
+  const patch={...setupDraft,kitchenName:trimProfile($('#setup-kitchen').value),area:trimProfile($('#setup-area').value)};
+  if(!savePreferences(patch)){
+    if(!skip){
+      const error=$('#setup-error');
+      error.hidden=false;
+      error.textContent=t('Settings couldn’t be saved. Try again or skip to continue for this visit.');
+      return;
+    }
+    preferences={...preferences,...patch};
+  }
+  setupDraft=null;
+  if(active==='settings')profileDraft={...preferences,kitchenName:preferences.kitchenName||t('Home Kitchen')};
+  settingsNotice='';settingsError=false;
+  render();
+  setupClosing=true;
+  setup.dataset.closing='true';
+  const finish=()=>{
+    setup.close();
+    delete setup.dataset.closing;
+    setupClosing=false;
+    try{localStorage.setItem(setupKey,'complete');}catch{}
+    showGuide();
+  };
+  if(reducedMotion())finish();else setTimeout(finish,180);
+}
+function setupAction(action,arg){
+  if(action==='setup-replay'){showSetup();return;}
+  if(!setup.open||setupClosing)return;
+  if(action==='setup-back'&&setupStep>0){showSetupStep(setupStep-1);return;}
+  if(action==='setup-skip'){finishSetup(true);return;}
+  if(setupStep===0&&action==='setup-language'&&setupLanguages.includes(arg))setupDraft.language=arg;
+  else if(setupStep===1&&action==='setup-theme'&&setupThemes.includes(arg))setupDraft.theme=arg;
+  else return;
+  localizeSetup();
+}
+
 const guide=$('#welcome-guide');
 const guideSteps=[
   ['#mic','Speak to Suvaak','Tap and speak in Hindi, Hinglish, or English to handle orders, updates, and WhatsApp messages.'],
@@ -1616,7 +1707,7 @@ function renderGuide(){
   $('#guide-card').innerHTML='<div class="guide-top"><span>'+t('{0} of {1}',guideStep+1,guideSteps.length)+'</span>'+
     button('Skip','guide-close','subtle')+'</div><h2 id="guide-title" tabindex="-1">'+t(title)+'</h2>'+
     '<p id="guide-description">'+t(description)+'</p><div class="guide-actions">'+(last?
-      button('Start fresh','guide-fresh','primary')+button('Try sample kitchen','guide-sample','outline')+button('Done','guide-close','subtle'):
+      button('Start fresh (0 tiffins)','guide-fresh','primary')+button('Try sample kitchen','guide-sample','outline')+button('Done','guide-close','subtle'):
       button('Next','guide-next','primary'))+'</div>';
   if(!guide.open)guide.showModal();
   placeGuide(true);
@@ -1625,7 +1716,7 @@ function renderGuide(){
 function showGuide(){
   if(typeof guide?.showModal!=='function'||guide.open)return;
   try{localStorage.setItem(guideKey,'seen');}catch{}
-  guideReturn={tab:active,scroll:window.scrollY,focus:document.activeElement};
+  guideReturn={tab:active,scroll:window.scrollY};
   guideStep=0;
   active='home';clearDraft();render();window.scrollTo(0,0);
   renderGuide();
@@ -1638,12 +1729,10 @@ function closeGuide(){
   if(!previous)return;
   active=previous.tab;render();
   window.scrollTo(0,previous.scroll||0);
-  const focus=previous.focus?.isConnected&&previous.focus!==document.body?previous.focus:
-    active==='settings'?$('[data-act="guide-replay"]'):$('#heading [aria-pressed="true"]');
+  const focus=active==='settings'?$('[data-act="setup-replay"]'):$('#heading [aria-pressed="true"]');
   focus?.focus({preventScroll:true});
 }
 async function guideAction(action){
-  if(action==='guide-replay'){showGuide();return;}
   if(!guide.open)return;
   if(action==='guide-next'&&guideStep<guideSteps.length-1){guideStep++;renderGuide();return;}
   const last=guideStep===guideSteps.length-1;
@@ -1658,11 +1747,17 @@ async function guideAction(action){
     $('#heading [aria-pressed="true"]')?.focus({preventScroll:true});
   }
 }
+$('#setup-form')?.addEventListener('submit',event=>{
+  event.preventDefault();
+  if(!setup.open||setupClosing)return;
+  if(setupStep<2)showSetupStep(setupStep+1);else finishSetup();
+});
+setup?.addEventListener('cancel',event=>{event.preventDefault();finishSetup(true);});
 guide?.addEventListener('cancel',event=>{event.preventDefault();closeGuide();});
 window.addEventListener('resize',queueGuidePosition);
 window.addEventListener('scroll',queueGuidePosition,{passive:true});
 window.visualViewport?.addEventListener('resize',queueGuidePosition);
-if(firstVisit&&typeof guide?.showModal==='function'){
-  const delay=window.matchMedia?.('(prefers-reduced-motion: reduce)').matches?0:1000;
-  setTimeout(()=>{if(active==='home'&&!draft&&!dialogue&&!pending&&speechMode==='idle')showGuide();},delay);
+if(firstVisit&&typeof setup?.showModal==='function'){
+  try{localStorage.setItem(setupKey,'pending');}catch{}
+  setTimeout(()=>{if(active==='home'&&!draft&&!dialogue&&!pending&&speechMode==='idle')showSetup(true);},reducedMotion()?0:1000);
 }
