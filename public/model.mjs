@@ -194,6 +194,10 @@ export function apply(db,action,minDate=today()) {
   } else if(action.kind==='whatsapp-opened') {
     const draft=next.whatsappDrafts?.find(entry=>entry.id===action.id);
     if(draft)draft.opened=true;
+  } else if(action.kind==='customer-create') {
+    const name=action.name?.trim();
+    if(!name||name.length>60)throw Error('Enter a customer name.');
+    next.customers.push({id:newId(),name,locality:action.locality?.trim().slice(0,60)||'One-off customer'});
   } else if(action.kind==='customer-phone') {
     const customer=person(next,action.customer);
     const phone=normalizePhone(action.phone);
@@ -221,8 +225,8 @@ function loadWorkspace(storage) {
   }catch{}
   return null;
 }
-export function readState(storage) {
-  return loadWorkspace(storage)??{db:seed(),history:[],version:0};
+export function readState(storage, initialKitchen=seed) {
+  return loadWorkspace(storage)??{db:initialKitchen(),history:[],version:0};
 }
 export function transact(action,storage=localStorage) {
   const current=readState(storage);
@@ -238,10 +242,10 @@ export function transact(action,storage=localStorage) {
   storage.setItem(storageKey,JSON.stringify(state));
   return state;
 }
-export function initialize(storage) {
+export function initialize(storage, initialKitchen=seed) {
   const previous=loadWorkspace(storage);
   if(previous)return previous;
-  const initial={db:seed(),history:[],version:0};
+  const initial={db:initialKitchen(),history:[],version:0};
   try{(storage??globalThis.localStorage).setItem(storageKey,JSON.stringify(initial));}catch{}
   return initial;
 }

@@ -7,7 +7,7 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:4173. Tap **Speak to Suvaak** and say “Kal 20 extra lunch kar sakte hain?” Use **Type instead** if your browser cannot use the mic.
+Open http://localhost:4173. A fresh kitchen starts at zero. Tap **Speak to Suvaak** and say “Add customer Gita,” or choose **Try sample kitchen** to run the demo below. Use **Type instead** if your browser cannot use the mic.
 
 Suvaak is a mobile-first demo workspace for home kitchens. It stores confirmed changes and Undo history in this browser, separately from your profile, language, theme and voice preferences. Today and Tomorrow follow Asia/Kolkata.
 
@@ -44,6 +44,8 @@ To enable the Coarena interpreter, copy .env.example to .env and set COARENA_API
 ## Profile & Settings
 
 Use the gear in the top-right header to edit your kitchen profile, choose Light or Dark, switch language, and toggle automatic spoken replies. The readiness card explains microphone support and the server's Coarena configuration.
+
+Use **Replay guide** to see the spotlight tour again. **Start fresh (0 tiffins)** and **Load sample kitchen** ask before replacing saved kitchen data.
 
 Tap the mic during a spoken reply to interrupt and speak. **Heard** shows the recognized text and lets you edit and submit it. **Listen after a question** is off by default. When enabled, it opens a five-second reply window after a clarification. Saved changes still need an explicit confirmation, and opening WhatsApp requires a tap.
 

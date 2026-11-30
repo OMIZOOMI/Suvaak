@@ -38,6 +38,32 @@ const initials=name=>name.split(/\s+/).slice(0,2).map(word=>word[0]).join('').to
 const sum=rows=>rows.reduce((n,row)=>n+row.qty,0);
 // UI copy only. English keys and their Hinglish/Hindi equivalents.
 const copy={
+  'Your kitchen starts here':['Yahin se kitchen shuru karein','अपनी रसोई यहाँ से शुरू करें'],
+  'Speak to add your first customer':['Pehla customer bolkar jodein','बोलकर पहला ग्राहक जोड़ें'],
+  'Try sample kitchen':['Sample kitchen try karein','नमूना रसोई आज़माएँ'],
+  'Try saying “Add customer Gita.”':['Bolkar dekhein “Add customer Gita.”','बोलकर देखें “ग्राहक जोड़ो गीता।”'],
+  'No customers yet':['Abhi koi customer nahi hai','अभी कोई ग्राहक नहीं है'],
+  'No payments yet. Recorded payments will appear here.':['Abhi koi payment nahi hai. Record kiye payment yahan dikhenge.','अभी कोई भुगतान नहीं है। दर्ज किए गए भुगतान यहाँ दिखेंगे।'],
+  'No orders yet. New orders will appear here.':['Abhi koi order nahi hai. Naye orders yahan dikhenge.','अभी कोई ऑर्डर नहीं है। नए ऑर्डर यहाँ दिखेंगे।'],
+  'Add customer':['Customer jodein','ग्राहक जोड़ें'],'Customer added.':['Customer jud gaya.','ग्राहक जोड़ दिया गया।'],
+  'Enter a customer name.':['Customer ka naam likhein.','ग्राहक का नाम लिखें।'],
+  'Review customer':['Customer check karein','ग्राहक की जानकारी जाँचें'],
+  'Replay guide':['Guide fir dekhein','गाइड फिर देखें'],'Start fresh':['Nayi shuruaat karein','नई शुरुआत करें'],
+  'Start fresh (0 tiffins)':['Nayi shuruaat (0 tiffin)','नई शुरुआत (0 टिफिन)'],
+  'Load sample kitchen':['Sample kitchen load karein','नमूना रसोई खोलें'],
+  'Replace this kitchen?':['Is kitchen ko badlein?','यह रसोई बदलें?'],
+  'This replaces saved kitchen data and clears Undo history. Your profile and preferences stay.':['Kitchen data aur Undo history replace ho jayegi. Profile aur settings wahi rahengi.','रसोई का डेटा और बदलावों का इतिहास बदल जाएगा। प्रोफ़ाइल और पसंद बनी रहेंगी।'],
+  'Fresh kitchen ready.':['Nayi kitchen taiyaar hai.','नई रसोई तैयार है।'],
+  'Sample kitchen loaded.':['Sample kitchen taiyaar hai.','नमूना रसोई तैयार है।'],
+  'Could not switch kitchens. Try again in Settings.':['Kitchen switch nahi hui. Settings se fir koshish karein.','रसोई नहीं बदली। सेटिंग्स से फिर कोशिश करें।'],
+  '{0} of {1}':['{1} mein se {0}','{1} में से {0}'],'Next':['Aage','आगे'],'Done':['Ho gaya','हो गया'],'Skip':['Skip karein','छोड़ें'],
+  'Today’s kitchen & orders':['Aaj ki kitchen aur orders','आज की रसोई और ऑर्डर'],
+  'Your workspace':['Aapki kitchen ke tabs','आपकी रसोई के टैब'],
+  'Tap and speak in Hindi, Hinglish, or English to handle orders, updates, and WhatsApp messages.':['Tap karke Hindi, Hinglish ya English mein boliye. Orders, updates aur WhatsApp messages yahin se sambhalein.','दबाकर हिंदी, हिंग्लिश या अंग्रेज़ी में बोलें। ऑर्डर, बदलाव और व्हाट्सऐप संदेश यहीं से सँभालें।'],
+  'See today’s and tomorrow’s meal counts and urgent orders at a glance.':['Aaj aur kal ke tiffin aur zaroori orders ek nazar mein dekhein.','आज और कल के टिफिन और ज़रूरी ऑर्डर एक नज़र में देखें।'],
+  'Review orders and WhatsApp replies, find customers, or track monthly earnings.':['Orders aur WhatsApp ke jawab dekhein, customer dhoondhein aur mahine ki kamai dekhein.','ऑर्डर और व्हाट्सऐप के जवाब देखें, ग्राहक खोजें और महीने की कमाई देखें।'],
+  'Switch language, turn on Dark Mode, or choose fresh or sample data anytime.':['Language badlein, Dark Mode on karein ya kabhi bhi fresh ya sample kitchen chunein.','भाषा बदलें, डार्क मोड चालू करें या कभी भी नई या नमूना रसोई चुनें।'],
+
   'Heard:':['Suna:','सुना:'],'Use edited text':['Edited message use karein','सुधारा गया संदेश इस्तेमाल करें'],
   'Tap to interrupt':['Rok kar bolne ke liye tap karein','रोककर बोलने के लिए दबाएँ'],
   'Listen after a question':['Sawaal ke baad sunein','सवाल के बाद सुनें'],
@@ -287,7 +313,7 @@ function readPreferences(){
   }catch{return {...defaults};}
 }
 let preferences=readPreferences();
-let settingsReturn='home', profileDraft={}, profileExpanded=false, settingsNotice='', settingsError=false, resetArmed=false, resetPending=false;
+let settingsReturn='home', profileDraft={}, profileExpanded=false, settingsNotice='', settingsError=false, resetArmed=null, resetPending=false;
 let coarenaStatus='checking', micPermission='unknown', readinessVersion=0, settingsUndoPending=false;
 const language=()=>preferences.language;
 function updateAppearance(){
@@ -312,13 +338,27 @@ const resolve=value=>typeof value==='function'?value():value;
 const dateLabel=(date,long=false)=>language()==='Hindi'?
   new Intl.DateTimeFormat('hi-IN',{timeZone:'UTC',weekday:long?'long':'short',day:'numeric',month:long?'long':'short'}).format(new Date(date+'T00:00:00Z')):pretty(date,long);
 
-let state=initialize();
+const workspaceKey='chalao-workspace-v1', guideKey='suvaak-guide-v1';
+function localValue(key){
+  try{return localStorage.getItem(key);}catch{return null;}
+}
+const firstVisit=localValue(workspaceKey)==null&&!localValue(guideKey);
+const emptyKitchen=()=>({customers:[],records:[],payments:[]});
+const readKitchen=()=>readState(undefined,emptyKitchen);
+const sampleKitchen=()=>{
+  const date=today();
+  return apply(seed(date),{kind:'order',customer:'g2',date,plan:[{batch:'dinner',qty:2}],
+    message:'Namaste Dev Foods! Can you confirm 2 dinner tiffins for tonight?'},date);
+};
+let state=initialize(undefined,emptyKitchen);
 let active='home', homeDay='today', draft=null, dialogue=null, lastReply='', lastInput='', pending=false;
 let speechMode='idle', speechMessage='Mic ready · push to talk';
 let deliveryFilter='all', ordersFromHome=false;
 let dateClarification=[], commandDate=null;
 const selectedDate=()=>active==='home'?(homeDay==='tomorrow'?addDays(today(),1):today()):customDate||(active==='tomorrow'?addDays(today(),1):today());
 const db=()=>state.db;
+const kitchenIsEmpty=({db,history})=>!db.customers.length&&!db.records.length&&!db.payments.length&&!db.whatsappDrafts?.length&&!history.length;
+const firstCustomerButton=(tone='primary')=>button('Speak to add your first customer','focus-first-mic',tone);
 function orderGroups(rows){
   const groups=new Map();
   for(const row of rows){
@@ -392,8 +432,11 @@ function homeView(date){
   const waiting=new Set(orders.filter(r=>r.status==='reserved').map(r=>r.group)).size;
   const waitingLabel=t(waiting===1?'{0} order waiting for a reply':'{0} orders waiting for a reply',waiting);
   const attention=count?t(count===1?'{0} order needs your attention':'{0} orders need your attention',count):waitingLabel;
-  return '<section class="home-meals" aria-label="'+t('Meals to prepare')+'"><span class="home-meal-icon">'+icon('box')+'</span><div class="home-total"><strong>'+ (lunch+dinner) +'</strong><h2>'+t('Meals to prepare')+'</h2></div><div class="meal-split"><div>'+icon('sun')+'<span>'+t('Lunch')+'</span><strong>'+lunch+'</strong></div><div>'+icon('moon')+'<span>'+t('Dinner')+'</span><strong>'+dinner+'</strong></div></div></section>'+
-    (count||waiting?'<button type="button" class="attention-card" data-act="review-orders"><span class="attention-icon">'+icon('clock')+'</span><span><strong>'+attention+'</strong><span>'+(count&&waiting?waitingLabel:t('Review orders'))+'</span></span>'+icon('arrow')+'</button>':'<div class="attention-card all-caught-up"><span class="attention-icon">'+icon('check')+'</span><span><strong>'+t('All caught up')+'</strong><span>'+t('No new orders to review')+'</span></span></div>');
+  const empty=kitchenIsEmpty(state);
+  return '<div class="home-overview" id="home-overview"><section class="home-meals" aria-label="'+t('Meals to prepare')+'"><span class="home-meal-icon">'+icon('box')+'</span><div class="home-total"><strong>'+ (lunch+dinner) +'</strong><h2>'+t('Meals to prepare')+'</h2></div><div class="meal-split"><div>'+icon('sun')+'<span>'+t('Lunch')+'</span><strong>'+lunch+'</strong></div><div>'+icon('moon')+'<span>'+t('Dinner')+'</span><strong>'+dinner+'</strong></div></div></section>'+
+    (count||waiting?'<button type="button" class="attention-card" data-act="review-orders"><span class="attention-icon">'+icon('clock')+'</span><span><strong>'+attention+'</strong><span>'+(count&&waiting?waitingLabel:t('Review orders'))+'</span></span>'+icon('arrow')+'</button>':'<div class="attention-card all-caught-up"><span class="attention-icon">'+icon('check')+'</span><span><strong>'+t(empty?'Your kitchen starts here':'All caught up')+'</strong><span>'+t(empty?'No orders yet. New orders will appear here.':'No new orders to review')+'</span></span></div>')+'</div>'+
+    (empty?'<div class="kitchen-start">'+firstCustomerButton()+button('Try sample kitchen','try-sample','outline')+
+      '<p class="fine">'+t('Try saying “Add customer Gita.”')+'</p></div>':'');
 }
 function dashboard(date) {
   const rows=db().records.filter(r=>r.date===date);
@@ -401,7 +444,7 @@ function dashboard(date) {
   const confirmed=rows.filter(r=>['confirmed','completed'].includes(r.status)&&r.qty>0);
   const reserved=rows.filter(r=>r.status==='reserved');
   const waiting=[...new Set(reserved.map(r=>r.group))];
-  const decision=decisions.length?'<div class="record-list">'+decisions.map(group=>'<article class="order-row"><div class="order-main">'+avatar(person(db(),group[0].customer))+'<p class="fine order-meta">'+orderSlotsLabel(group)+' · '+money(orderValue(group))+'</p></div>'+button('Review','review','primary',group[0].id)+'</article>').join('')+'</div>':'<p class="empty fine">'+t('No orders need a decision for this date.')+'</p>';
+  const decision=decisions.length?'<div class="record-list">'+decisions.map(group=>'<article class="order-row"><div class="order-main">'+avatar(person(db(),group[0].customer))+'<p class="fine order-meta">'+orderSlotsLabel(group)+' · '+money(orderValue(group))+'</p></div>'+button('Review','review','primary',group[0].id)+'</article>').join('')+'</div>':'<p class="empty fine">'+t(kitchenIsEmpty(state)?'No orders yet. New orders will appear here.':'No orders need a decision for this date.')+'</p>';
   const reservations=waiting.map(group=>{
     const list=reserved.filter(r=>r.group===group);
     const lead=list[0];
@@ -440,10 +483,10 @@ function customerMatches(){
 }
 function customerView() {
   const people=customerMatches();
-  return '<div class="customer-search-wrap"><label class="field" for="customer-search">'+t('Find a customer')+'</label><input id="customer-search" type="search" autocomplete="off" placeholder="'+esc(t('Search by name or area'))+'" value="'+esc(customerQuery)+'"></div><p id="customer-count" class="fine list-count" role="status" aria-live="polite">'+t('{0} customers',people.length)+'</p><div id="customer-list">'+customerList(people)+'</div>';
+  return '<div class="customer-search-wrap"><label class="field" for="customer-search">'+t('Find a customer')+'</label><input id="customer-search" type="search" autocomplete="off" placeholder="'+esc(t('Search by name or area'))+'" value="'+esc(customerQuery)+'"></div><p id="customer-count" class="fine list-count" role="status" aria-live="polite">'+t('{0} customers',people.length)+'</p><div id="customer-list">'+customerList(people)+'</div>'+(db().customers.length?'':'<div class="actions">'+button('Add customer','add-customer','primary')+'</div>');
 }
 function customerList(people=customerMatches()){
-  if(!people.length)return '<p class="empty fine">'+t('No matching customers. Try another name or area.')+'</p>';
+  if(!people.length)return '<p class="empty fine">'+t(db().customers.length?'No matching customers. Try another name or area.':'No customers yet')+'</p>';
   return '<div class="record-list customer-list">'+people.map(p=>{
     const tomorrow=addDays(today(),1);
     const plannedDate=p.end&&p.end>=tomorrow?tomorrow:today();
@@ -471,7 +514,7 @@ function billsView() {
   }).join('');
   return '<div class="billing-header"><label class="field date-picker">'+t('Billing month')+'<input id="bill-month" type="month" value="'+month+'"></label>'+
     '<div class="billing-total"><small>'+t('Money received')+'</small><strong>'+money(balances.paid)+'</strong></div><div class="billing-total"><small>'+t('Estimated unpaid amount')+'</small><strong>'+money(balances.due)+'</strong></div></div>'+
-    section('Customer payments',rows.length?'<p class="fine list-count">'+t('Unpaid balances first')+'</p><div class="record-list payment-list">'+list+'</div>':'<p class="empty fine">'+t('No bills for the selected month.')+'</p>');
+    section('Customer payments',rows.length?'<p class="fine list-count">'+t('Unpaid balances first')+'</p><div class="record-list payment-list">'+list+'</div>':'<p class="empty fine">'+t(kitchenIsEmpty(state)?'No payments yet. Recorded payments will appear here.':'No bills for the selected month.')+'</p>');
 }
 let pasted='', importDate='', whatsappExpanded=false;
 const externalButton=(label,url,action,arg='',tone='primary')=>'<a class="btn '+tone+'" target="_blank" rel="noopener noreferrer" href="'+esc(url)+'" data-act="'+action+'" data-arg="'+esc(arg)+'">'+t(label)+'</a>';
@@ -560,8 +603,11 @@ function settingsView(){
     '<label class="field">'+t('Kitchen name')+'<input id="profile-kitchen" name="kitchenName" maxlength="100" autocomplete="organization" required '+(settingsError&&settingsNotice==='Enter a kitchen name.'?'aria-invalid="true" aria-describedby="settings-notice"':'')+' value="'+esc(profileDraft.kitchenName||'')+'" placeholder="'+esc(t('Home Kitchen'))+'"></label>'+
     '<label class="field">'+t('Owner name')+' <span class="fine">'+t('Optional')+'</span><input id="profile-owner" name="ownerName" maxlength="100" autocomplete="name" value="'+esc(profileDraft.ownerName||'')+'"></label>'+
     '<label class="field">'+t('Location or area')+' <span class="fine">'+t('Optional')+'</span><input id="profile-area" name="area" maxlength="100" autocomplete="address-level2" value="'+esc(profileDraft.area||'')+'"></label></div><button class="btn primary" type="submit">'+icon('check')+t('Save profile')+'</button></form>';
-  const reset=resetArmed?'<div class="reset-confirmation" role="group" aria-labelledby="reset-question"><h3 id="reset-question" tabindex="-1">'+t('Reset all demo data?')+'</h3><p id="reset-warning">'+t('This replaces all customers, orders, payments and Undo history in this browser. Your profile and preferences stay saved. This cannot be undone.')+'</p><div class="actions"><button type="button" class="btn danger-button" id="reset-confirm" data-act="reset-confirm" aria-describedby="reset-warning" '+(resetPending?'disabled':'')+'>'+t(resetPending?'Resetting demo…':'Yes, reset demo data')+'</button><button type="button" class="btn outline" id="reset-cancel" data-act="reset-cancel" '+(resetPending?'disabled':'')+'>'+t('Cancel')+'</button></div></div>':
-    '<p class="fine">'+t('Restore the original sample customers, orders and payments.')+'</p>'+button('Reset demo data','reset-arm','danger-button');
+  const replacementLabel=resetArmed==='fresh'?'Start fresh (0 tiffins)':'Load sample kitchen';
+  const reset=resetArmed?'<div class="reset-confirmation" role="group" aria-labelledby="reset-question"><h3 id="reset-question" tabindex="-1">'+t('Replace this kitchen?')+'</h3><p id="reset-warning">'+t('This replaces saved kitchen data and clears Undo history. Your profile and preferences stay.')+'</p><div class="actions"><button type="button" class="btn danger-button" id="reset-confirm" data-act="reset-confirm" aria-describedby="reset-warning" '+(resetPending?'disabled':'')+'>'+t(replacementLabel)+'</button><button type="button" class="btn outline" id="reset-cancel" data-act="reset-cancel" '+(resetPending?'disabled':'')+'>'+t('Cancel')+'</button></div></div>':
+    '<div class="kitchen-settings-actions">'+(kitchenIsEmpty(state)?firstCustomerButton('outline')+button('Try sample kitchen','try-sample','primary'):'')+
+    button('Replay guide','guide-replay','outline')+button('Start fresh (0 tiffins)','reset-arm','outline','fresh')+
+    button('Load sample kitchen','reset-arm','outline','sample')+'</div>';
   return '<div class="settings-stack"><div class="profile-hero"><span class="profile-avatar">'+icon('people')+'</span><div><h2>'+esc(kitchen)+'</h2>'+
     (preferences.ownerName?'<p>'+esc(preferences.ownerName)+'</p>':'')+(preferences.area?'<p class="profile-location">'+icon('pin')+esc(preferences.area)+'</p>':'')+'</div></div>'+
     '<div id="settings-notice" tabindex="-1" class="settings-notice '+(settingsError?'error':'')+'" role="'+(settingsError?'alert':'status')+'" aria-live="'+(settingsError?'assertive':'polite')+'">'+(settingsNotice?esc(t(settingsNotice)):'')+'</div>'+
@@ -575,26 +621,41 @@ function settingsView(){
     '<div class="settings-status-title"><h3>'+t('Readiness')+'</h3>'+button('Check status','check-readiness','outline')+'</div><div id="settings-readiness" aria-live="polite">'+readinessView()+'</div></section>'+
     '<section class="settings-card"><h2>'+t('Demo & Safety')+'</h2><details class="panel-disclosure undo-disclosure"><summary><span>'+icon('undo')+t('Undo history')+'</span><span class="fine">'+t('{0} saved changes',state.history.length)+'</span></summary><div class="disclosure-body">'+historyView()+'</div></details><div class="reset-zone">'+reset+'</div></section></div>';
 }
-async function resetDemo(){
-  if(active!=='settings'||!resetArmed||resetPending||settingsUndoPending)return;
-  resetPending=true;render();
+function openKitchenReset(mode){
+  resetArmed=mode;
+  if(active!=='settings'){settingsReturn=active;active='settings';}
+  render();
+  $('#reset-question')?.focus();
+}
+async function switchKitchen(mode,replace=false){
+  if(resetPending||settingsUndoPending||(replace&&active!=='settings'))return;
+  resetPending=true;
   try{
     const run=()=>{
-      const latest=readState();
-      const next={db:seed(),history:[],version:latest.version+1};
-      // Only this explicitly confirmed demo action replaces workspace data. The settings key is untouched.
-      localStorage.setItem('chalao-workspace-v1',JSON.stringify(next));
+      const latest=readKitchen();
+      if(!replace&&!kitchenIsEmpty(latest))return null;
+      const next={db:mode==='fresh'?emptyKitchen():sampleKitchen(),history:[],version:latest.version+1};
+      localStorage.setItem(workspaceKey,JSON.stringify(next));
       return next;
     };
-    state=navigator.locks?await navigator.locks.request('chalao-workspace-write',run):run();
-    clearDraft();homeDay='today';customDate='';billMonth='';customerQuery='';pasted='';importDate='';whatsappExpanded=false;deliveryFilter='all';
+    const next=await (navigator.locks?navigator.locks.request('chalao-workspace-write',run):run());
+    if(!next){state=readKitchen();settingsNotice='';openKitchenReset(mode);return;}
+    state=next;clearDraft();homeDay='today';customDate='';billMonth='';customerQuery='';pasted='';importDate='';whatsappExpanded=false;deliveryFilter='all';ordersFromHome=false;
     updateHeard('');transcript.value='';$('#type-panel').open=false;
-    settingsNotice='Demo data reset. Your profile and preferences are unchanged.';
-    settingsError=false;resetArmed=false;
+    settingsNotice=mode==='fresh'?'Fresh kitchen ready.':'Sample kitchen loaded.';
+    settingsError=false;resetArmed=null;
+    if(!replace){active='home';window.scrollTo(0,0);}
   }catch{
-    settingsNotice='Could not reset demo data. Please try again.';settingsError=true;
+    settingsNotice='Could not switch kitchens. Try again in Settings.';settingsError=true;
   }finally{
-    resetPending=false;render();$('#settings-notice')?.scrollIntoView({block:'nearest'});$('#settings-notice')?.focus({preventScroll:true});
+    resetPending=false;render();
+    if(active==='settings'){
+      if(settingsNotice)$('#settings-notice')?.focus();
+      else $('#reset-question')?.focus();
+    }else{
+      announce(l(settingsNotice),'',{notice:!settingsError,speak:false,error:settingsError,controls:false});
+      if(!settingsError){window.scrollTo(0,0);$('#heading [aria-pressed="true"]')?.focus({preventScroll:true});}
+    }
   }
 }
 function announce(title,text,{speak=true,error=false,choices=[],summary='',controls=true,field='',saved=false,notice=false,note='',preview='',customerPrompt=false,primary='Confirm change',extraAction='',followUp=false}={}) {
@@ -908,6 +969,8 @@ async function handle(raw,signal={}) {
   if(!raw.trim())return;
   lastInput=raw;
   const date=today();
+  const addCustomer=raw.trim().match(/^(?:add (?:a )?(?:new )?customer|(?:naya )?customer (?:jodo|add karo)|(?:नया\s+)?ग्राहक\s+(?:जोड़ो|जोड़ें))(?=\s|[.!।]|$)\s*(.*?)\s*[.!।]?$/iu);
+  if(addCustomer&&!pending){beginCustomer(addCustomer[1]);return;}
   const special=whatsappIntent(raw);
   if(special&&!pending){
     clearDraft();
@@ -926,7 +989,7 @@ async function handle(raw,signal={}) {
     else setSpeech('error','Nothing to confirm');
     return;
   }
-  if(draft && ['delivery','payment','whatsapp-draft','whatsapp-import','reminders','customer-phone'].includes(draft.kind))return;
+  if(draft && ['delivery','payment','whatsapp-draft','whatsapp-import','reminders','customer-phone','customer-create'].includes(draft.kind))return;
   if(draft?.ready && ['decision','status'].includes(draft.kind))return;
   if(pending)return;
   if(!draft&&dateClarification.length&&p.date&&(!p.kind||p.kind==='capacity')&&!p.qty&&!p.meal){
@@ -1035,6 +1098,7 @@ async function commit(action) {
       action.kind==='payment'?'Payment recorded. The unpaid amount has been updated.':
       action.kind==='whatsapp-draft'?'Choose the group in WhatsApp to send.':
       action.kind==='whatsapp-import'?'WhatsApp replies applied':
+      action.kind==='customer-create'?'Customer added.':
       action.kind==='customer-phone'?'Customer number updated.':
       action.status==='confirmed'?'Order confirmed. Cooking counts and bill updated.':'Order closed. Any reserved capacity is available again.';
     const title=action.kind==='undo'?'Change undone':action.kind==='whatsapp-draft'?'Draft saved':'Saved';
@@ -1045,7 +1109,7 @@ async function commit(action) {
     }:'';
     announce(l(title),l(text),{saved:true,controls:false,extraAction,speak:!['delivery','payment','customer-phone'].includes(action.kind)});
   }catch(e){
-    state=readState();
+    state=readKitchen();
     if(draft){draft.ready=false;draft.plan=null;draft.selected=null;}
     dialogue=null;
     render();
@@ -1056,6 +1120,7 @@ async function commit(action) {
     if(draft?.kind==='payment'){renderPayment(e.message);return;}
     if(draft?.kind==='whatsapp-import'){showImportReview(e.message);return;}
     if(draft?.kind==='whatsapp-draft'){renderAnnouncement(e.message);return;}
+    if(draft?.kind==='customer-create'){beginCustomer(draft.name,e.message);return;}
     if(draft?.kind==='customer-phone'){showCustomerPhone(person(db(),draft.customer),e.message);return;}
     announce(l('Review before saving'),e.message,{error:true,choices:[]});
   }
@@ -1073,7 +1138,7 @@ async function confirm() {
     action={kind:draft.kind,expected:draft.expected,items};
   }else{
     if($('#whatsapp-draft'))draft.message=$('#whatsapp-draft').value;
-    action={...draft,kind:['revision','status','delivery','payment'].includes(draft.kind)?draft.kind:'order'};
+    action={...draft,kind:['revision','status','delivery','payment','customer-create'].includes(draft.kind)?draft.kind:'order'};
   }
   stopSpeech();
   draft.ready=false;
@@ -1132,11 +1197,31 @@ function unavailableReview(){
   clearDraft();
   announce(l('Review before saving'),l('This order is no longer available to review.'),{error:true,speak:false,controls:false});
 }
+function beginCustomer(name='',error=''){
+  clearDraft();
+  draft={kind:'customer-create',name:name.trim()};
+  if(draft.name&&draft.name.length<=60&&!error){showCustomerReview();return;}
+  announce(l('Add customer'),l(error||'Enter a customer name.'),{speak:false,error:Boolean(error),controls:false,
+    summary:()=>'<label class="field">'+t('Customer name')+'<input id="new-customer-name" autocomplete="name" maxlength="60" required aria-describedby="customer-name-help"'+(error?' aria-invalid="true"':'')+' value="'+esc(draft.name)+'"></label>'+
+      '<p id="customer-name-help" class="fine"'+(error?' role="alert"':'')+'>'+t('Enter a customer name.')+'</p><div class="actions">'+button('Review customer','review-new-customer','primary')+'</div>'});
+  $('#new-customer-name')?.focus({preventScroll:true});
+}
+function prepareCustomer(){
+  if(draft?.kind!=='customer-create')return;
+  const name=$('#new-customer-name').value.trim();
+  if(!name||name.length>60){beginCustomer(name,'Enter a customer name.');return;}
+  draft.name=name;
+  showCustomerReview();
+}
+function showCustomerReview(){
+  ready(l('Review customer'),draft.name,'','','',{controls:false});
+}
 function reviewAgain(){
   if(!draft)return;
   if(draft.kind==='status')return reviewDecision(draft.reviewId||draft.id);
   if(draft.kind==='delivery')return reviewDelivery(draft.id);
   if(draft.kind==='payment')return person(db(),draft.customer)?reviewPayment(true):unavailableReview();
+  if(draft.kind==='customer-create')return beginCustomer(draft.name);
   if(draft.kind==='whatsapp-import')return showImportReview();
   if(draft.kind==='whatsapp-draft')return renderAnnouncement();
   if(draft.kind==='customer-phone')return person(db(),draft.customer)?showCustomerPhone(person(db(),draft.customer)):unavailableReview();
@@ -1331,7 +1416,7 @@ mic.addEventListener('click',startSpeech);
 document.addEventListener('visibilitychange',()=>{if(document.hidden)stopSpeech();});
 window.addEventListener('pagehide',stopSpeech);
 window.addEventListener('storage',e=>{
-  if(e.key==='chalao-workspace-v1'){state=readState();render();}
+  if(e.key===workspaceKey){state=readKitchen();render();}
   if(e.key===preferenceKey){preferences=readPreferences();updateAppearance();if(!draft&&!pending)render();}
 });
 document.addEventListener('click',async e=>{
@@ -1339,6 +1424,16 @@ document.addEventListener('click',async e=>{
   if(!trigger)return;
   const {act,arg}=trigger.dataset;
   if(recognition||talking)stopSpeech();
+  if(act.startsWith('guide-')){await guideAction(act);return;}
+  if(act==='try-sample'){await switchKitchen('sample');return;}
+  if(act==='focus-first-mic'){
+    if(active==='settings'){active='home';render();}
+    mic.scrollIntoView({block:'center',behavior:'instant'});
+    mic.focus({preventScroll:true});
+    return;
+  }
+  if(act==='add-customer'){beginCustomer();return;}
+  if(act==='review-new-customer'){prepareCustomer();return;}
   if(act==='settings-open'){
     if(active==='settings'||draft||pending||speechMode==='listening'||dialogue&&!dialogue.saved&&!dialogue.notice)return;
     settingsReturn=active;active='settings';profileDraft={kitchenName:preferences.kitchenName||t('Home Kitchen'),ownerName:preferences.ownerName,area:preferences.area};
@@ -1366,9 +1461,12 @@ document.addEventListener('click',async e=>{
       finally{settingsUndoPending=false;render();$('#settings-notice')?.scrollIntoView({block:'nearest'});}
       return;
     }
-    if(act==='reset-arm'&&!resetPending&&!settingsUndoPending){resetArmed=true;render();$('#reset-cancel')?.focus({preventScroll:true});return;}
-    if(act==='reset-cancel'&&!resetPending){resetArmed=false;render();$('#view [data-act="reset-arm"]')?.focus({preventScroll:true});return;}
-    if(act==='reset-confirm'){await resetDemo();return;}
+    if(act==='reset-arm'&&!resetPending&&!settingsUndoPending){settingsNotice='';openKitchenReset(arg==='fresh'?'fresh':'sample');return;}
+    if(act==='reset-cancel'&&!resetPending){
+      const mode=resetArmed;resetArmed=null;render();
+      $(`#view [data-act="reset-arm"][data-arg="${mode}"]`)?.focus({preventScroll:true});return;
+    }
+    if(act==='reset-confirm'&&resetArmed){await switchKitchen(resetArmed,true);return;}
     return;
   }
   if(act==='dismiss'){dialogue=null;dateClarification=[];commandDate=null;renderAssistant();mic.focus({preventScroll:true});return;}
@@ -1471,3 +1569,100 @@ document.addEventListener('click',async e=>{
 });
 idle();
 render();
+
+const guide=$('#welcome-guide');
+const guideSteps=[
+  ['#mic','Speak to Suvaak','Tap and speak in Hindi, Hinglish, or English to handle orders, updates, and WhatsApp messages.'],
+  ['#home-overview','Today’s kitchen & orders','See today’s and tomorrow’s meal counts and urgent orders at a glance.'],
+  [null,'Your workspace','Review orders and WhatsApp replies, find customers, or track monthly earnings.'],
+  ['#settings-open','Profile & Settings','Switch language, turn on Dark Mode, or choose fresh or sample data anytime.']
+];
+let guideStep=0, guideReturn=null, guideFrame=0;
+
+function placeGuide(reveal=false){
+  if(!guide.open)return;
+  const selector=guideSteps[guideStep][0];
+  const mobileNav=$('#mobile-nav');
+  const mobile=mobileNav.getClientRects().length>0;
+  const target=selector?$(selector):(mobile?mobileNav:$('#nav'));
+  if(!target?.getBoundingClientRect)return;
+  const card=$('#guide-card');
+  const width=window.innerWidth, height=window.innerHeight, gutter=12, gap=14;
+  let box=target.getBoundingClientRect();
+  const visibleBottom=selector&&mobile?mobileNav.getBoundingClientRect().top:height;
+  if(reveal&&(box.top<gutter||box.bottom>visibleBottom-gutter)){
+    if(selector)target.scrollIntoView({block:'center',behavior:'instant'});
+    box=target.getBoundingClientRect();
+  }
+  const clamp=(value,min,max)=>Math.min(Math.max(min,max),Math.max(min,value));
+  const left=clamp(box.left-4,4,width-4), right=clamp(box.right+4,left,width-4);
+  const top=clamp(box.top-4,4,height-4), bottom=clamp(box.bottom+4,top,height-4);
+  const {width:cardWidth,height:cardHeight}=card.getBoundingClientRect();
+  let x=(left+right-cardWidth)/2, y=bottom+gap;
+  if(!selector&&right+gap+cardWidth<=width-gutter){x=right+gap;y=top;}
+  else if(y+cardHeight>height-gutter&&top-gap-cardHeight>=gutter)y=top-gap-cardHeight;
+  else if(y+cardHeight>height-gutter&&left-gap-cardWidth>=gutter){x=left-gap-cardWidth;y=top;}
+  else if(y+cardHeight>height-gutter&&right+gap+cardWidth<=width-gutter){x=right+gap;y=top;}
+  for(const [name,value] of Object.entries({
+    left,right,top,bottom,x:clamp(x,gutter,width-cardWidth-gutter),y:clamp(y,gutter,height-cardHeight-gutter)
+  }))guide.style.setProperty('--guide-'+name,value+'px');
+}
+function queueGuidePosition(){
+  if(guide.open&&!guideFrame)guideFrame=window.requestAnimationFrame(()=>{guideFrame=0;placeGuide();});
+}
+function renderGuide(){
+  const [,title,description]=guideSteps[guideStep];
+  const last=guideStep===guideSteps.length-1;
+  $('#guide-card').innerHTML='<div class="guide-top"><span>'+t('{0} of {1}',guideStep+1,guideSteps.length)+'</span>'+
+    button('Skip','guide-close','subtle')+'</div><h2 id="guide-title" tabindex="-1">'+t(title)+'</h2>'+
+    '<p id="guide-description">'+t(description)+'</p><div class="guide-actions">'+(last?
+      button('Start fresh','guide-fresh','primary')+button('Try sample kitchen','guide-sample','outline')+button('Done','guide-close','subtle'):
+      button('Next','guide-next','primary'))+'</div>';
+  if(!guide.open)guide.showModal();
+  placeGuide(true);
+  $('#guide-title')?.focus({preventScroll:true});
+}
+function showGuide(){
+  if(typeof guide?.showModal!=='function'||guide.open)return;
+  try{localStorage.setItem(guideKey,'seen');}catch{}
+  guideReturn={tab:active,scroll:window.scrollY,focus:document.activeElement};
+  guideStep=0;
+  active='home';clearDraft();render();window.scrollTo(0,0);
+  renderGuide();
+}
+function closeGuide(){
+  if(!guide.open)return;
+  guide.close();
+  const previous=guideReturn;
+  guideReturn=null;
+  if(!previous)return;
+  active=previous.tab;render();
+  window.scrollTo(0,previous.scroll||0);
+  const focus=previous.focus?.isConnected&&previous.focus!==document.body?previous.focus:
+    active==='settings'?$('[data-act="guide-replay"]'):$('#heading [aria-pressed="true"]');
+  focus?.focus({preventScroll:true});
+}
+async function guideAction(action){
+  if(action==='guide-replay'){showGuide();return;}
+  if(!guide.open)return;
+  if(action==='guide-next'&&guideStep<guideSteps.length-1){guideStep++;renderGuide();return;}
+  const last=guideStep===guideSteps.length-1;
+  closeGuide();
+  if(last&&action==='guide-sample')await switchKitchen('sample');
+  if(last&&action==='guide-fresh'&&!kitchenIsEmpty(state)){
+    settingsNotice='';
+    openKitchenReset('fresh');
+  }else if(last&&action==='guide-fresh'){
+    active='home';render();
+    window.scrollTo(0,0);
+    $('#heading [aria-pressed="true"]')?.focus({preventScroll:true});
+  }
+}
+guide?.addEventListener('cancel',event=>{event.preventDefault();closeGuide();});
+window.addEventListener('resize',queueGuidePosition);
+window.addEventListener('scroll',queueGuidePosition,{passive:true});
+window.visualViewport?.addEventListener('resize',queueGuidePosition);
+if(firstVisit&&typeof guide?.showModal==='function'){
+  const delay=window.matchMedia?.('(prefers-reduced-motion: reduce)').matches?0:1000;
+  setTimeout(()=>{if(active==='home'&&!draft&&!dialogue&&!pending&&speechMode==='idle')showGuide();},delay);
+}

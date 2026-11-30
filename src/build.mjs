@@ -14,6 +14,7 @@ const js=modules.map(source=>source.replace(/^import .*?;\s*$/gm,'').replace(/^e
 const demo=standalone.replace('<link rel="stylesheet" href="/style.css">',()=>'<style>'+css+'</style>')
   .replace('<html lang="en">','<html lang="en" data-local-only="true">')
   .replace('href="/suvaak-icon.svg"','href="data:image/svg+xml;base64,'+favicon+'"')
+  .replace('src="/suvaak-icon.svg"','src="data:image/svg+xml;base64,'+favicon+'"')
   .replace('<script type="module" src="/app.mjs"></script>',()=>'<script type="module">'+js.replaceAll('</script','<\\/script')+'</script>')
   .replace(/\s*<link rel="(?:manifest|apple-touch-icon)"[^>]*>/g,'');
 await writeFile(new URL('../app/index.html',import.meta.url),demo);

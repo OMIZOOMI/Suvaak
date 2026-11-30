@@ -7,7 +7,9 @@
   <script>
     // Apply the saved appearance before the page paints.
     try {
-      if (JSON.parse(localStorage.getItem('chalao-settings-v1') || '{}').theme === 'dark') {
+      const settings=JSON.parse(localStorage.getItem('chalao-settings-v1') || '{}') || {};
+      document.documentElement.lang=settings.language==='Hindi'?'hi':settings.language==='English'?'en':'hi-Latn';
+      if (settings.theme === 'dark') {
         document.documentElement.setAttribute('data-theme', 'dark');
         document.querySelector('meta[name="theme-color"]').setAttribute('content', '#101C29');
       }
@@ -21,6 +23,11 @@
   <script type="module" src="/app.mjs"></script>
 </head>
 <body>
+  <div class="launch-splash" aria-hidden="true">
+    <img src="/suvaak-icon.svg" width="72" height="72" alt="">
+    <strong>Suvaak</strong>
+    <p><span lang="en">Your kitchen, by voice.</span><span lang="hi-Latn">Aapki kitchen, aapki awaaz.</span><span lang="hi">आपकी रसोई, आपकी आवाज़।</span></p>
+  </div>
   <a class="skip-link" href="#main-content" id="skip-link">Skip to workspace</a>
   <div class="shell">
     <aside class="sidebar">
@@ -56,5 +63,13 @@
       <nav class="mobile-nav" id="mobile-nav" aria-label="Workspace"></nav>
     </main>
   </div>
+  <dialog id="welcome-guide" aria-labelledby="guide-title" aria-describedby="guide-description">
+    <div class="guide-shade guide-shade-top" aria-hidden="true"></div>
+    <div class="guide-shade guide-shade-left" aria-hidden="true"></div>
+    <div class="guide-shade guide-shade-right" aria-hidden="true"></div>
+    <div class="guide-shade guide-shade-bottom" aria-hidden="true"></div>
+    <div class="guide-ring" aria-hidden="true"></div>
+    <section class="guide-card" id="guide-card"></section>
+  </dialog>
 </body>
 </html>

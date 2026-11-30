@@ -163,7 +163,7 @@ import vm from 'node:vm';
 import {readFile} from 'node:fs/promises';
 import {randomUUID} from 'node:crypto';
 
-async function clientHarness({initial=[],speech={},timers={},localOnly=false}={}){
+async function clientHarness({initial=[['chalao-workspace-v1',JSON.stringify({db:seed(today()),history:[],version:0})]],speech={},timers={},localOnly=false,guideModal=false}={}){
   const registry=new Map(), storage=new Map(initial), parseCalls=[];
   const nodes=new Map();
   const stub=selector=>{
@@ -171,12 +171,13 @@ async function clientHarness({initial=[],speech={},timers={},localOnly=false}={}
     if(!nodes.has(selector))nodes.set(selector,{
       innerHTML:'',value:selector==='#language'?'Hinglish':'',dataset:{},attrs:{},
       addEventListener(event,fn){registry.set(selector+event,fn);},
-      focus(){},scrollIntoView(){},setAttribute(name,value){this.attrs[name]=value}
+      focus(){},scrollIntoView(){},getClientRects(){return [];},setAttribute(name,value){this.attrs[name]=value}
     });
     return nodes.get(selector);
   };
   const browserStorage={getItem:key=>storage.get(key),setItem:(key,value)=>storage.set(key,value)};
   const window={addEventListener(){},scrollTo(){},...speech};
+  if(guideModal)Object.assign(stub('#welcome-guide'),{open:false,showModal(){this.open=true;},close(){this.open=false;}});
   if(localOnly)stub('html').dataset.localOnly='true';
   const context=vm.createContext({
     window,navigator:{},document:{documentElement:stub('html'),querySelector:stub,querySelectorAll:()=>[],
@@ -451,7 +452,8 @@ test('client command controls run both scenarios from review through persisted u
   const reset=readState(browserStorage);
   assert.equal(reset.version,coreBefore.version+1);
   assert.equal(reset.history.length,0);
-  assert.deepEqual(reset.db,seed(today()));
+  assert.equal(reset.db.records.filter(row=>row.status==='reserved').length,1);
+  assert.deepEqual({...reset.db,records:reset.db.records.filter(row=>row.status!=='reserved')},seed(today()));
   assert.equal(prefs().theme,'dark');
   assert.equal(prefs().kitchenName,'Om Kitchen');
   assert.equal(prefs().voiceFeedback,false);
@@ -573,4 +575,76 @@ test('voice interruption, opt-in follow-up, silence, permissions and late events
   await click('cancel');
   cancelled.result('Undo that');cancelled.onend();
   assert.equal(readState(browserStorage).version,version);
+});
+
+test('new browser kitchens show zero meals, orders, customers and payments and can add a customer',async()=>{
+  const {stub,click,send,browserStorage}=await clientHarness({initial:[]});
+  assert.deepEqual(readState(browserStorage).db,{customers:[],records:[],payments:[]});
+  assert.match(stub('#view').innerHTML,/>0<.*Meals to prepare/);
+  assert.match(stub('#view').innerHTML,/data-act="try-sample"/);
+  let focused=false;
+  stub('#mic').focus=()=>{focused=true;};
+  await click('focus-first-mic');
+  assert.equal(focused,true);
+  await click('nav','orders');
+  assert.match(stub('#view').innerHTML,/0 pending/);
+  await click('nav','customers');
+  assert.match(stub('#view').innerHTML,/0 customers/);
+  await click('nav','payments');
+  assert.match(stub('#view').innerHTML,/₹0/);
+  await click('nav','home');
+  await send('Add customer Gita',{voice:true});
+  assert.match(stub('#assistant').innerHTML,/Gita/);
+  assert.equal(readState(browserStorage).db.customers.length,0);
+  await click('confirm');
+  assert.equal(readState(browserStorage).db.customers[0].name,'Gita');
+});
+
+test('first launch guide advances, skips, persists and replays from Settings',async()=>{
+  const timers=[];
+  const {stub,click,browserStorage,registry}=await clientHarness({initial:[],guideModal:true,timers:{setTimeout:(fn,delay)=>timers.push({fn,delay})}});
+  assert.equal(timers[0].delay,1000);
+  assert.equal(stub('#welcome-guide').open,false);
+  timers[0].fn();
+  assert.equal(stub('#welcome-guide').open,true);
+  assert.match(stub('#guide-card').innerHTML,/4 mein se 1/);
+  await click('guide-next');
+  assert.match(stub('#guide-card').innerHTML,/4 mein se 2/);
+  await click('guide-close');
+  assert.equal(stub('#welcome-guide').open,false);
+  assert.equal(browserStorage.getItem('suvaak-guide-v1'),'seen');
+  const returning=await clientHarness({initial:['chalao-workspace-v1','suvaak-guide-v1'].map(key=>[key,browserStorage.getItem(key)]),guideModal:true,timers:{setTimeout:()=>assert.fail('returning user guide scheduled')}});
+  assert.equal(returning.stub('#welcome-guide').open,false);
+  const reduced=[];
+  await clientHarness({initial:[],guideModal:true,speech:{matchMedia:()=>({matches:true})},timers:{setTimeout:(_,delay)=>reduced.push(delay)}});
+  assert.deepEqual(reduced,[0]);
+  await click('settings-open');
+  await click('guide-replay');
+  assert.equal(stub('#welcome-guide').open,true);
+  assert.match(stub('#guide-card').innerHTML,/4 mein se 1/);
+  registry.get('#welcome-guidecancel')({preventDefault(){}});
+  assert.equal(stub('#welcome-guide').open,false);
+  assert.equal(stub('#main-content').dataset.tab,'settings');
+});
+
+test('sample bridge loads in one tap and replacing a kitchen needs confirmation',async()=>{
+  const {stub,click,browserStorage}=await clientHarness({initial:[],guideModal:true,timers:{setTimeout:()=>{}}});
+  const current=()=>readState(browserStorage).db;
+  await click('try-sample');
+  assert.equal(current().customers.length,14);
+  assert.ok(current().records.some(row=>row.status==='reserved'));
+  assert.ok(current().payments.length);
+  assert.match(stub('#view').innerHTML,/>58<.*Meals to prepare/);
+  await click('dismiss');
+  await click('settings-open');
+  await click('reset-arm','fresh');
+  assert.ok(current().customers.length);
+  assert.match(stub('#view').innerHTML,/id="reset-confirm"/);
+  await click('reset-confirm');
+  assert.deepEqual(current(),{customers:[],records:[],payments:[]});
+  await click('guide-replay');
+  for(let i=0;i<3;i++)await click('guide-next');
+  assert.match(stub('#guide-card').innerHTML,/guide-fresh.*guide-sample/);
+  await click('guide-sample');
+  assert.match(stub('#view').innerHTML,/>58<.*Meals to prepare/);
 });
