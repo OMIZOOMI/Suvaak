@@ -18,7 +18,7 @@ const scriptWords = {
   टिफिंस:'tiffin', टिफिन्स:'tiffin', टिफ़िन्स:'tiffin', मील्स:'tiffin', टिफ़िंस:'tiffin',
   स्टेटस:'status', स्थिति:'status', बिल:'bill', बैलेंस:'balance', बकाया:'balance', भुगतान:'payment', पेमेंट:'payment', पेमेंट्स:'payment',
   कमाई:'earnings', ऑर्डर:'order', ऑर्डर्स:'order', लंबित:'pending', पेंडिंग:'pending', दिखाओ:'dikhao', बताइये:'bataiye', बाकी:'baaki',
-  क्या:'kya', कौनसी:'kaunsi', कौनसे:'kaunse', कब:'kab', को:'ko',
+  क्या:'kya', कौनसी:'kaunsi', कौनसे:'kaunse', कब:'kab', को:'ko', डिलीट:'delete', हटा:'hata', हटाओ:'hatao', हटाएँ:'hatao', हटाएं:'hatao',
   व्हाट्सऐप:'whatsapp', व्हाट्सएप:'whatsapp', व्हाट्सअप:'whatsapp', रद्द:'radd', वापस:'wapas', लो:'lo'
 };
 const quantities = {ek:1,one:1,do:2,two:2,teen:3,tin:3,three:3,char:4,chaar:4,four:4,paanch:5,panch:5,five:5,chhe:6,six:6,saat:7,seven:7,aath:8,eight:8,nau:9,nine:9,das:10,ten:10,gyarah:11,eleven:11,barah:12,twelve:12,terah:13,thirteen:13,chaudah:14,chauda:14,fourteen:14,pandrah:15,pandra:15,fifteen:15,bees:20,bis:20,twenty:20,pachis:25,pachchis:25,tees:30,thirty:30};
@@ -105,6 +105,11 @@ function classifyIntent(text,raw,{negated,capacity,direction,select,confirmation
   if(/^(replay|repeat|fir se bolo)[.!? ]*$/.test(text))return {kind:'replay'};
   if(negated)return {kind:null};
   const phrase=text.replace(/[.!?।…]+$/u,'').trim();
+  const removal=phrase.match(/^(?:delete|remove|hatao) (?:the )?customer(?: (.+))?$/u)
+    ??phrase.match(/^customer (?:delete(?: kar do| karo)?|hatao|hata do)(?: (.+))?$/u)
+    ??phrase.match(/^(?:customer )?(.+?) ko (?:customer list se )?(?:delete(?: kar do| karo)?|hatao|hata do)$/u)
+    ??phrase.match(/^customer (.+?) (?:delete(?: kar do| karo)?|hatao|hata do)$/u);
+  if(removal)return {kind:'customer-delete',name:removal[1]?originalPhrase(raw,removal[1]):''};
   const add=phrase.match(/^(?:(?:can you |could you )?add (?:a |one |ek )?(?:new |naya )?customer(?:\s+(?:named|called|name is|naam(?: hai)?))?|(?:ek |one )?(?:new |naya )?customer\s+(?:add(?:\s+(?:kar do|karo|karna hai))?|jodo))(?=\s|$)(?:\s+(.*))?$/u)
     ??phrase.match(/^(.+?) ko (?:new |naya )?customer (?:add(?: kar do| karo)?|jodo)$/u);
   if(add)return {kind:'customer-add',name:add[1]?originalPhrase(raw,add[1]):''};
@@ -179,7 +184,7 @@ export function parseLocal(raw,customers,date) {
   const preferred=/\b(early|12:30)\b/.test(text)&&!select?'early':/\b(later|late|1:30)\b/.test(text)&&!select?'late':null;
   const explicitCustomer=raw.match(/(?:customer\s*[:=]|customer ka naam\s+|naam\s+|for\s+)([\p{L}][\p{L} .'-]{1,45})\s*$/iu)?.[1]?.trim();
   const intent=classifyIntent(text,raw,{negated,capacity,direction,select,confirmation,hasQuantity:numbers.length>0});
-  if(intent.kind==='customer-query')candidates=lookupCustomers(intent.name,customers);
+  if(intent.kind==='customer-query'||intent.kind==='customer-delete')candidates=lookupCustomers(intent.name,customers);
   else if(!intent.kind&&!candidates.length&&!unmatchedLocality)candidates=lookupCustomers(text.replace(/[.!?।…]+$/u,''),customers);
   return {...intent,date:day,meal,qty:unique.length===1?unique[0]:null,
     scope,direction,candidates,select,preferred,explicitCustomer,correction,

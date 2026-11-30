@@ -121,6 +121,7 @@ function importWhatsApp(next,items,minDate) {
       if(held.some(row=>counters(next,date,row.batch).free<0))throw Error('These replies no longer fit the available capacity. Review the excerpt again.');
       held.forEach(row=>{row.status='confirmed';});
     }else if(kind==='request'){
+      if(person(next,customer).deleted)throw Error('Choose a saved customer.');
       const plan=pendingOrderPlan(next,date,meal,qty,preferred);
       if(!plan)throw Error('These replies no longer fit the available capacity. Review the excerpt again.');
       const pendingGroup=newId();
@@ -132,7 +133,7 @@ function importWhatsApp(next,items,minDate) {
 }
 export function revision(db,draft,minDate=today()) {
   const p = person(db,draft.customer);
-  if (!p?.end || !draft.scope || !validDate(draft.date) || draft.date<minDate || draft.date>p.end || !Number.isSafeInteger(draft.qty) || draft.qty<=0 || ![-1,1].includes(draft.direction)) throw Error('Please check the subscription, date and quantity.');
+  if (!p?.end || p.deleted || !draft.scope || !validDate(draft.date) || draft.date<minDate || draft.date>p.end || !Number.isSafeInteger(draft.qty) || draft.qty<=0 || ![-1,1].includes(draft.direction)) throw Error('Please check the subscription, date and quantity.');
   const last = draft.scope==='recurring'?p.end:draft.date;
   const rows = db.records.filter(r=>r.customer===p.id && r.subscription && r.date>=draft.date && r.date<=last && r.status==='confirmed' && batches[r.batch].meal===draft.meal);
   if (!rows.length) throw Error('No editable subscription deliveries for this meal and date.');
@@ -167,7 +168,7 @@ export function apply(db,action,minDate=today()) {
       customer = {id:newId(),name:action.newName.trim(),locality:'One-off customer'};
       next.customers.push(customer);
     }
-    if (!customer) throw Error('Choose a customer.');
+    if (!customer||customer.deleted) throw Error('Choose a customer.');
     const group=newId();
     for (const {batch,qty} of action.plan) {
       if (!Object.hasOwn(batches,batch) || !Number.isSafeInteger(qty) || qty<=0 || qty>counters(next,action.date,batch).free) throw Error('Capacity changed. Review the current available plans.');
@@ -198,6 +199,14 @@ export function apply(db,action,minDate=today()) {
     const name=action.name?.trim();
     if(!name||name.length>60)throw Error('Enter a customer name.');
     next.customers.push({id:newId(),name,locality:action.locality?.trim().slice(0,60)||'One-off customer'});
+  } else if(action.kind==='customer-delete') {
+    const customer=person(next,action.customer);
+    if(!customer||customer.deleted)throw Error('Choose a saved customer.');
+    if(next.records.some(row=>row.customer===customer.id)||next.payments.some(payment=>payment.customer===customer.id)){
+      customer.deleted=true;
+    }else{
+      next.customers=next.customers.filter(entry=>entry.id!==customer.id);
+    }
   } else if(action.kind==='customer-phone') {
     const customer=person(next,action.customer);
     const phone=normalizePhone(action.phone);

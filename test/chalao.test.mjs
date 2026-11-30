@@ -648,6 +648,35 @@ test('voice reads return summaries or an add suggestion without opening order pr
   assert.deepEqual(parseCalls,[]);
 });
 
+test('customer deletion supports tap and voice review, preserves linked records and can be undone',async()=>{
+  const {stub,send,click,browserStorage}=await clientHarness({localOnly:true});
+  const get=()=>readState(browserStorage);
+  const before=get();
+  await click('nav','customers');
+  assert.match(stub('#view').innerHTML,/data-act="customer-delete" data-arg="s0"/);
+  await click('customer-delete','s0');
+  assert.match(stub('#assistant').innerHTML,/Rajesh Sharma ko hatayein/);
+  await click('cancel');
+  assert.deepEqual(get(),before);
+  await send('Sharma ji ko delete kar do',{voice:true});
+  assert.equal((stub('#assistant').innerHTML.match(/data-act="customer-delete"/g)||[]).length,2);
+  assert.deepEqual(get(),before);
+  await send('Delete customer Rajesh Sharma',{voice:true});
+  assert.deepEqual(get(),before);
+  await click('confirm');
+  assert.doesNotMatch(stub('#view').innerHTML,/Rajesh Sharma/);
+  assert.deepEqual(get().db.records,before.db.records);
+  assert.deepEqual(get().db.payments,before.db.payments);
+  assert.throws(()=>apply(get().db,{...order,customer:'s0',date:today()}),/Choose a customer/);
+  await click('undo');
+  assert.deepEqual(get().db,before.db);
+  for(const phrase of ['Delete customer Om','Om ko delete kar do','ओम को हटा दो','ग्राहक हटाओ ओम']){
+    const parsed=parseLocal(phrase,[{id:'om',name:'Om',locality:'Pune'}],date);
+    assert.equal(parsed.kind,'customer-delete');
+    assert.deepEqual(parsed.candidates,['om']);
+  }
+});
+
 test('readback ranks voices by locale and quality, then honors a saved device voice',async()=>{
   const utterances=[], events=new Map();
   const basic={lang:'hi-IN',name:'Hindi default',voiceURI:'basic',default:true,localService:true};

@@ -38,6 +38,11 @@ const initials=name=>name.split(/\s+/).slice(0,2).map(word=>word[0]).join('').to
 const sum=rows=>rows.reduce((n,row)=>n+row.qty,0);
 // UI copy only. English keys and their Hinglish/Hindi equivalents.
 const copy={
+  'Delete customer':['Customer hatayein','ग्राहक हटाएँ'],
+  'Delete {0}?':['{0} ko hatayein?','{0} को हटाएँ?'],
+  'Existing orders and payments will stay in your records.':['Purane aur tay orders aur payments record mein rahenge.','मौजूदा ऑर्डर और भुगतान रिकॉर्ड में रहेंगे।'],
+  'Customer deleted.':['Customer hata diya.','ग्राहक हटा दिया गया।'],
+  'Say “Delete customer” followed by their name.':['Boliye “Delete customer” aur unka naam.','बोलें “ग्राहक हटाओ” और उनका नाम।'],
   'Field filled. Check it and continue.':['Field bhar gaya. Dekhkar aage badhein.','जानकारी भर गई। देखकर आगे बढ़ें।'],
   '{0} isn’t in your customer list yet.':['{0} abhi customer list mein nahi hain.','{0} अभी आपकी ग्राहक सूची में नहीं हैं।'],
   'Add {0} as customer':['{0} ko customer banayein','{0} को ग्राहक के रूप में जोड़ें'],
@@ -399,6 +404,7 @@ let deliveryFilter='all', ordersFromHome=false;
 let dateClarification=[], commandDate=null, queryAfterDate=null, pendingCustomerQuery=null;
 const selectedDate=()=>active==='home'?(homeDay==='tomorrow'?addDays(today(),1):today()):customDate||(active==='tomorrow'?addDays(today(),1):today());
 const db=()=>state.db;
+const activeCustomers=()=>db().customers.filter(customer=>!customer.deleted);
 const kitchenIsEmpty=({db,history})=>!db.customers.length&&!db.records.length&&!db.payments.length&&!db.whatsappDrafts?.length&&!history.length;
 const firstCustomerButton=(tone='primary')=>button('Speak to get started','focus-first-mic',tone);
 function orderGroups(rows){
@@ -523,14 +529,14 @@ function dashboard(date) {
 let customerQuery='';
 function customerMatches(){
   const query=customerQuery.trim().toLocaleLowerCase();
-  return db().customers.filter(p=>(p.name+' '+p.locality).toLocaleLowerCase().includes(query));
+  return activeCustomers().filter(p=>(p.name+' '+p.locality).toLocaleLowerCase().includes(query));
 }
 function customerView() {
   const people=customerMatches();
-  return '<div class="customer-search-wrap"><label class="field" for="customer-search">'+t('Find a customer')+'</label><input id="customer-search" type="search" autocomplete="off" placeholder="'+esc(t('Search by name or area'))+'" value="'+esc(customerQuery)+'"></div><p id="customer-count" class="fine list-count" role="status" aria-live="polite">'+t('{0} customers',people.length)+'</p><div id="customer-list">'+customerList(people)+'</div>'+(db().customers.length?'':'<div class="actions">'+button('Add customer','add-customer','primary')+'</div>');
+  return '<div class="customer-search-wrap"><label class="field" for="customer-search">'+t('Find a customer')+'</label><input id="customer-search" type="search" autocomplete="off" placeholder="'+esc(t('Search by name or area'))+'" value="'+esc(customerQuery)+'"></div><p id="customer-count" class="fine list-count" role="status" aria-live="polite">'+t('{0} customers',people.length)+'</p><div id="customer-list">'+customerList(people)+'</div>'+(activeCustomers().length?'':'<div class="actions">'+button('Add customer','add-customer','primary')+'</div>');
 }
 function customerList(people=customerMatches()){
-  if(!people.length)return '<p class="empty fine">'+t(db().customers.length?'No matching customers. Try another name or area.':'No customers yet')+'</p>';
+  if(!people.length)return '<p class="empty fine">'+t(activeCustomers().length?'No matching customers. Try another name or area.':'No customers yet')+'</p>';
   return '<div class="record-list customer-list">'+people.map(p=>{
     const tomorrow=addDays(today(),1);
     const plannedDate=p.end&&p.end>=tomorrow?tomorrow:today();
@@ -541,7 +547,7 @@ function customerList(people=customerMatches()){
     const meals=subscription?t('{0} daily tiffins',qty)+' · '+t(plannedDate===tomorrow?'Tomorrow':'Today'):t('One-off orders');
     const details=subscription?'<dl class="detail-grid"><div><dt>'+t('Plan ends')+'</dt><dd>'+dateLabel(p.end,true)+'</dd></div><div><dt>'+t('Delivery batch')+'</dt><dd>'+t(batches[p.batch]?.name||'Lunch')+' · '+(batches[p.batch]?.time||'')+'</dd></div><div><dt>'+t('Tiffins on {0}',dateLabel(plannedDate))+'</dt><dd>'+qty+'</dd></div></dl>'+(p.end>=today()?button('Change tiffins','customer','primary',p.id):''):
       '<p class="fine">'+t('No daily subscription. Orders are managed individually.')+'</p>';
-    return '<details class="list-disclosure customer-row"><summary><span class="row-info">'+avatar(p)+'<span class="row-secondary">'+esc(meals)+'</span></span><span class="row-side"><span class="pill '+(status==='Active'?'good':status.startsWith('Paused')?'':'neutral')+'">'+t(status)+'</span></span></summary><div class="disclosure-body">'+details+'<div class="actions">'+button(p.phone?'Edit number':'Add number','customer-phone','outline',p.id)+'</div></div></details>';
+    return '<details class="list-disclosure customer-row"><summary><span class="row-info">'+avatar(p)+'<span class="row-secondary">'+esc(meals)+'</span></span><span class="row-side"><span class="pill '+(status==='Active'?'good':status.startsWith('Paused')?'':'neutral')+'">'+t(status)+'</span></span></summary><div class="disclosure-body">'+details+'<div class="actions">'+button(p.phone?'Edit number':'Add number','customer-phone','outline',p.id)+button('Delete customer','customer-delete','outline',p.id)+'</div></div></details>';
   }).join('')+'</div>';
 }
 let billMonth='';
@@ -753,7 +759,7 @@ function fields(only='all') {
     field('qty',sub?'Quantity change':'Meals','<input data-field="qty" type="number" inputmode="numeric" min="1" max="999" value="'+esc(draft.qty)+'" placeholder="'+t('Quantity')+'">')+
     (sub?field('scope','Applies for','<select data-field="scope">'+[['','Choose duration'],['once','One day'],['recurring','Through month-end']].map(([v,label])=>option(v,label,draft.scope||'')).join('')+'</select>')+
       field('direction','Change','<select data-field="direction">'+[['','Choose change'],['-1','Reduce'],['1','Increase']].map(([v,label])=>option(v,label,String(draft.direction??''))).join('')+'</select>'):'')+
-    (sub||draft.plan||draft.kind==='order'||only==='customer'?field('customer','Customer','<select data-field="customer">'+option('','Choose customer',draft.customer||'')+db().customers.filter(p=>!sub||p.end).map(p=>option(p.id,p.name+' ('+p.locality+')',draft.customer)).join('')+(!sub?option('new','New customer',draft.customer):'')+'</select>'):'')+
+    (sub||draft.plan||draft.kind==='order'||only==='customer'?field('customer','Customer','<select data-field="customer">'+option('','Choose customer',draft.customer||'')+activeCustomers().filter(p=>!sub||p.end).map(p=>option(p.id,p.name+' ('+p.locality+')',draft.customer)).join('')+(!sub?option('new','New customer',draft.customer):'')+'</select>'):'')+
     (draft.customer==='new'?field('newName','Customer name','<input data-field="newName" value="'+esc(draft.newName)+'" maxlength="60">'):'')+
     '</div><div class="actions">'+button(only==='all'?'Review details':'Continue','review-fields','primary')+'</div>';
 }
@@ -795,7 +801,7 @@ function refresh(voice=true) {
   }
   if(draft.kind==='revision'&&draft.scopeConflict&&!draft.scope)return show('How often?',l('One day or every day until month-end?'),{choices:()=>[button('One day','scope','choice outline','once'),button('Through month-end','scope','choice outline','recurring')]});
   if (draft.kind==='revision' && !draft.customer) {
-    const ids=draft.candidates?.length?draft.candidates:db().customers.filter(p=>p.end).map(p=>p.id);
+    const ids=draft.candidates?.length?draft.candidates:activeCustomers().filter(p=>p.end).map(p=>p.id);
     return show('Choose a customer',l(ids.length===2&&ids.every(id=>person(db(),id)?.name.endsWith(' Sharma'))?'Which Sharma ji?':'Which daily tiffin customer?'),{customerPrompt:true,...(ids.length<=4?{choices:()=>customerChoices(ids)}:{field:'customer'})});
   }
   if(!validDate(draft.date)||draft.date<today()) return show('Delivery date',l('Which day?'),{choices:()=>[button('Today','pick-date','choice outline',today()),button('Tomorrow','pick-date','choice outline',addDays(today(),1))],field:'date'});
@@ -1160,7 +1166,7 @@ function fillGuidedReply(raw,parsed,signal,questionable,date){
   const value=bindActiveSlot(raw,parsed,slot);
   if(value===null||questionable)return false;
   if(slot==='qty'&&(signal.alternates||[]).some(text=>{
-    const other=bindActiveSlot(text,parseLocal(text,db().customers,date),slot);
+    const other=bindActiveSlot(text,parseLocal(text,activeCustomers(),date),slot);
     return other!==null&&other!==value;
   }))return false;
   if(slot==='date'&&(value<date||draft.dateOptions?.length&&!draft.dateOptions.includes(value)))return false;
@@ -1186,7 +1192,7 @@ async function handle(raw,signal={}) {
     else {draft={kind:'reminders',month:lastClosedMonth(date)};showReminders();}
     return;
   }
-  let p=parseLocal(command,db().customers,date);
+  let p=parseLocal(command,activeCustomers(),date);
   const questionable=signal.voice && signal.confidence!==null && signal.confidence!==undefined && signal.confidence>0 && signal.confidence<0.55;
   if(p.kind==='cancel'){clearDraft();announce(l('Draft discarded'),l('Your change was cancelled.'),{controls:false,notice:true,speak:false});return;}
   if(p.kind==='undo'&&!questionable){await commit({kind:'undo'});return;}
@@ -1199,6 +1205,18 @@ async function handle(raw,signal={}) {
   }
   if(pending)return;
   if(p.kind==='customer-add'){beginCustomer(p.name);return;}
+  if(p.kind==='customer-delete'){
+    clearDraft();
+    if(p.candidates.length===1){reviewCustomerDeletion(p.candidates[0]);return;}
+    const choices=()=>p.candidates.map(id=>{
+      const customer=person(db(),id);
+      return customer?button('<span>'+esc(customer.name+' · '+customer.locality)+'</span>','customer-delete','outline',id):'';
+    });
+    const prompt=p.candidates.length?l('More than one customer matches. Choose a customer.'):
+      p.name?l('{0} isn’t in your customer list yet.',p.name):l('Say “Delete customer” followed by their name.');
+    announce(l('Delete customer'),prompt,{controls:false,choices});
+    return;
+  }
   if(fillGuidedReply(command,p,signal,questionable,date))return;
   if(p.kind==='read-unknown'){
     if(!draft)suggestCommands();
@@ -1208,7 +1226,7 @@ async function handle(raw,signal={}) {
     if(!p.dateConflict&&(p.kind!=='customer-query'||p.candidates.length===1))showKitchenQuery(p,p.date||date);
     return;
   }
-  if(draft && ['delivery','payment','whatsapp-draft','whatsapp-import','reminders','customer-phone','customer-create'].includes(draft.kind))return;
+  if(draft && ['delivery','payment','whatsapp-draft','whatsapp-import','reminders','customer-phone','customer-create','customer-delete'].includes(draft.kind))return;
   if(draft?.ready && ['decision','status'].includes(draft.kind))return;
   if(p.negated){
     if(!draft){dateClarification=[];queryAfterDate=null;suggestCommands();}
@@ -1236,7 +1254,7 @@ async function handle(raw,signal={}) {
     const request=++parseVersion;
     pending=true;
     setSpeech('busy','Thinking…');
-    const context={date,customers:db().customers.map(({id,name,locality})=>({id,name,locality})),
+    const context={date,customers:activeCustomers().map(({id,name,locality})=>({id,name,locality})),
       pending:draft?{kind:draft.kind,date:draft.date,meal:draft.meal,qty:draft.qty,scope:draft.scope}:null};
     parsed=await interpret(command,p,context);
     if(request!==parseVersion)return;
@@ -1260,7 +1278,7 @@ async function handle(raw,signal={}) {
   if(parsed.mealConflict){d.meal=null;d.plan=null;d.selected=null;}
   if(parsed.scopeConflict){d.scope=null;d.scopeConflict=true;}
   const alternativeQuantity=(signal.alternates||[]).some(s=>{
-    const quantity=parseLocal(s,db().customers,date).qty;
+    const quantity=parseLocal(s,activeCustomers(),date).qty;
     return quantity!==null && p.qty!==null && quantity!==p.qty;
   });
   if(!customerReply&&(parsed.unsureQty||((questionable||alternativeQuantity)&&(parsed.qty||isNew)))){
@@ -1339,6 +1357,7 @@ async function commit(action) {
       action.kind==='whatsapp-draft'?'Choose the group in WhatsApp to send.':
       action.kind==='whatsapp-import'?'WhatsApp replies applied':
       action.kind==='customer-create'?'Customer added.':
+      action.kind==='customer-delete'?'Customer deleted.':
       action.kind==='customer-phone'?'Customer number updated.':
       action.status==='confirmed'?'Order confirmed. Cooking counts and bill updated.':'Order closed. Any reserved capacity is available again.';
     const title=action.kind==='undo'?'Change undone':action.kind==='whatsapp-draft'?'WhatsApp opened':'Saved';
@@ -1381,7 +1400,7 @@ async function confirm(openWhatsApp=false) {
     action={kind:draft.kind,expected:draft.expected,items};
   }else{
     if($('#whatsapp-draft'))draft.message=$('#whatsapp-draft').value;
-    action={...draft,kind:['revision','status','delivery','payment','customer-create'].includes(draft.kind)?draft.kind:'order'};
+    action={...draft,kind:['revision','status','delivery','payment','customer-create','customer-delete'].includes(draft.kind)?draft.kind:'order'};
   }
   stopSpeech();
   draft.ready=false;
@@ -1463,12 +1482,21 @@ function prepareCustomer(){
 function showCustomerReview(){
   ready(l('Review customer'),draft.locality?draft.name+' · '+draft.locality:draft.name,'','','',{controls:false});
 }
+function reviewCustomerDeletion(id){
+  const customer=person(db(),id);
+  if(!customer||customer.deleted)return;
+  clearDraft();
+  draft={kind:'customer-delete',customer:id};
+  ready(l('Delete {0}?',customer.name),()=>customer.locality+' · '+t('Existing orders and payments will stay in your records.'),'','','',
+    {primary:'Delete customer',controls:false});
+}
 function reviewAgain(){
   if(!draft)return;
   if(draft.kind==='status')return reviewDecision(draft.reviewId||draft.id);
   if(draft.kind==='delivery')return reviewDelivery(draft.id);
   if(draft.kind==='payment')return person(db(),draft.customer)?reviewPayment(true):unavailableReview();
   if(draft.kind==='customer-create')return beginCustomer(draft.name,'',draft.locality);
+  if(draft.kind==='customer-delete')return reviewCustomerDeletion(draft.customer);
   if(draft.kind==='whatsapp-import')return showImportReview();
   if(draft.kind==='whatsapp-draft')return renderAnnouncement();
   if(draft.kind==='customer-phone')return person(db(),draft.customer)?showCustomerPhone(person(db(),draft.customer)):unavailableReview();
@@ -1826,6 +1854,7 @@ document.addEventListener('click',async e=>{
     const customer=person(db(),arg);
     if(customer)showCustomerPhone(customer);return;
   }
+  if(act==='customer-delete'){reviewCustomerDeletion(arg);return;}
   if(act==='save-customer-phone'&&['reminders','customer-phone'].includes(draft?.kind)){await saveCustomerPhone(trigger);return;}
   if(act==='customer'){
     draft=newDraft('revision',{customer:arg,meal:'lunch',date:addDays(today(),1)});

@@ -133,6 +133,7 @@ function readyWhatsAppReply(row,db,base,defaultDate) {
     const first=holds[0];
     return {...reply,kind:'accept',group:first.group,date:first.date,meal:batches[first.batch].meal,qty:holds.reduce((n,r)=>n+r.qty,0)};
   }
+  if(recipients[0].deleted)return {...reply,reason:'No saved customer matches this name or number.'};
   const lunch=/\b(lunch|dopahar)\b/.test(value), dinner=/\b(dinner|shaam|raat)\b/.test(value);
   const meal=lunch===dinner?null:lunch?'lunch':'dinner';
   const date=chosen.date??defaultDate;
