@@ -132,6 +132,8 @@ main[data-speech-mode="busy"] #assistant { display: none; }
 main:not([data-tab="home"]):not([data-flow="active"]) .voice { grid-template-columns: minmax(0,1fr); max-width: 400px; }
 main:not([data-tab="home"]):not([data-flow="active"]) #mic { min-height: 56px; font-size: 17px; }
 main[data-flow="active"] .content { max-width: 640px; padding-top: 24px; }
+#speak-back { display: none; order: 0; align-self: start; }
+main[data-flow="active"] #speak-back { display: inline-flex; }
 main[data-flow="active"] #heading, main[data-flow="active"] #view, main[data-flow="active"] .mobile-nav { display: none; }
 main[data-flow="active"] .voice { order: 3; }
 main[data-flow="active"] #mic { min-height: 64px; font-size: 18px; }

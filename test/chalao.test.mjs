@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {seed,counters,plans,apply,bill,initialize,readState,transact,today,addDays,revision} from '../public/model.mjs';
-import {parseLocal,canUseLocal} from '../public/parse.mjs';
+import {parseLocal,canUseLocal,bindActiveSlot} from '../public/parse.mjs';
 import {whatsappIntent} from '../public/whatsapp.mjs';
 import {parseRequest,appHandler} from '../src/server.mjs';
 const date='2026-11-27', tomorrow='2026-11-28', month='2026-11';
@@ -127,6 +127,33 @@ test('locality replies resolve a customer without supplying a tiffin quantity',(
  }
  const combined=parse('Sector चौदह wale Sharma ji ke kal se do tiffin kam');
  assert.equal(combined.qty,2);
+});
+
+test('offline intent classification handles customer creation, counts and lookups across scripts',()=>{
+  const customers=[{id:'om',name:'Om',locality:'Pune'},{id:'gita',name:'Gita Patil',locality:'Sector 14'}];
+  const parse=text=>parseLocal(text,customers,date);
+  for(const [text,name] of [['एक नया कस्टमर ऐड करो',''],['naya customer jodo Gita','Gita'],['Add a customer named Gita Patil','Gita Patil'],['ग्राहक जोड़ो गीता','गीता']]){
+    assert.equal(parse(text).kind,'customer-add');
+    assert.equal(parse(text).name,name);
+  }
+  for(const [text,wantedDate] of [['आज कितने टिफिंस बनाने हैं',date],['kal kitne tiffin banane hain',tomorrow],['How many meals should we make tomorrow?',tomorrow]]){
+    assert.equal(parse(text).kind,'prep');
+    assert.equal(parse(text).date,wantedDate);
+  }
+  for(const [text,id] of [['ओम के कितने टिफिंस है','om'],['Gita ka bill batao','gita'],['How many tiffins does Om have today?','om'],['Show payment status for Gita','gita']]){
+    assert.equal(parse(text).kind,'customer-query');
+    assert.deepEqual(parse(text).candidates,[id]);
+  }
+  assert.equal(parse('Show Zoya’s bill').name,'Zoya');
+  assert.deepEqual(parse('Show Zoya’s bill').candidates,[]);
+  assert.equal(parse('How many tiffins?').kind,'prep');
+  assert.equal(parse('How many meals can we make tomorrow?').kind,'capacity-query');
+  assert.equal(parse('Which date?').kind,'read-unknown');
+  assert.equal(parse('आज कितने पेंडिंग ऑर्डर्स हैं').kind,'orders-query');
+  assert.equal(parse('Show payments').kind,'payments-query');
+  assert.equal(parse('Kal 20 extra lunch kar sakte hain?').kind,'capacity');
+  assert.equal(bindActiveSlot('दो नहीं तीन टिफ़िन',parse('दो नहीं तीन टिफ़िन'),'qty'),3);
+  assert.equal(bindActiveSlot('Sector 14',parse('Sector 14'),'qty'),null);
 });
 
 test('two relative delivery dates stay unresolved until the user chooses one',()=>{
@@ -558,6 +585,67 @@ test('the standalone marker suppresses Coarena requests for unresolved commands'
   assert.match(stub('#assistant').innerHTML,/kal ki delivery late hogi/);
   assert.doesNotMatch(stub('#assistant').innerHTML,/api\.whatsapp\.com/);
   assert.deepEqual(readState(browserStorage),before);
+});
+
+test('voice prompts fill customer name, locality, date and quantity before saving',async()=>{
+  const {stub,send,click,browserStorage,parseCalls}=await clientHarness({localOnly:true});
+  const voice=text=>send(text,{voice:true,confidence:0.95});
+  const get=()=>readState(browserStorage);
+  await voice('एक नया कस्टमर ऐड करो');
+  assert.match(stub('#assistant').innerHTML,/id="new-customer-name"/);
+  await voice('नाम है गीता पाटिल');
+  assert.equal(stub('#new-customer-name').value,'गीता पाटिल');
+  await voice('एरिया है सेक्टर 14');
+  assert.equal(stub('#new-customer-area').value,'सेक्टर 14');
+  assert.equal(get().version,0);
+  await click('review-new-customer');
+  assert.match(stub('#assistant').innerHTML,/गीता पाटिल · सेक्टर 14/);
+  await click('confirm');
+  assert.equal(get().db.customers.at(-1).name,'गीता पाटिल');
+  assert.equal(get().db.customers.at(-1).locality,'सेक्टर 14');
+  await voice('I want lunch');
+  await voice('कल');
+  assert.equal(stub('#assistant [data-field="date"]').value,addDays(today(),1));
+  await click('review-fields');
+  assert.match(stub('#assistant').innerHTML,/Tiffin ki sankhya/);
+  await voice('दो नहीं तीन टिफ़िन');
+  assert.equal(stub('#assistant [data-field="qty"]').value,'3');
+  await click('review-fields');
+  assert.match(stub('#assistant').innerHTML,/Kis customer/);
+  assert.equal(get().version,1);
+  assert.equal(parseCalls.length,0);
+  assert.equal(stub('#main-content').dataset.flow,'active');
+  await click('speak-back');
+  assert.equal(stub('#main-content').dataset.tab,'home');
+  assert.equal(stub('#main-content').dataset.flow,'idle');
+  assert.equal(stub('#assistant').innerHTML,'');
+});
+
+test('voice reads return summaries or an add suggestion without opening order prompts',async()=>{
+  const {send,click,stub,browserStorage,parseCalls}=await clientHarness();
+  await send('आज कितने टिफिंस बनाने हैं',{voice:true});
+  assert.match(stub('#assistant').innerHTML,/kul 58.*42 lunch aur 16 dinner/);
+  for(const text of ['राजेश के कितने टिफिंस है','How many tiffins does Rajesh have today?','Rajesh ka bill batao']){
+    await send(text,{voice:true});
+    assert.match(stub('#assistant').innerHTML,/Rajesh Sharma.*4 lunch.*baaki bill/);
+    assert.doesNotMatch(stub('#assistant').innerHTML,/data-field=|data-act="confirm"/);
+  }
+  await send('Show Zoya’s bill',{voice:true});
+  assert.match(stub('#assistant').innerHTML,/Zoya abhi customer list mein nahi hain.*data-act="add-query-customer"/);
+  assert.equal(readState(browserStorage).version,0);
+  await click('add-query-customer','Zoya');
+  assert.match(stub('#assistant').innerHTML,/Zoya/);
+  await click('speak-back');
+  await send('Show pending orders',{voice:true});
+  assert.match(stub('#assistant').innerHTML,/3 orders check karne hain/);
+  await send('Show payments',{voice:true});
+  assert.match(stub('#assistant').innerHTML,/Andazan/);
+  for(const text of ['How many tiffins?','Kaunsi date?']){
+    await send(text,{voice:true});
+    assert.doesNotMatch(stub('#assistant').innerHTML,/data-field=|data-act="confirm"/);
+  }
+  assert.equal(readState(browserStorage).version,0);
+  assert.deepEqual(parseCalls,[]);
 });
 
 test('readback ranks voices by locale and quality, then honors a saved device voice',async()=>{
