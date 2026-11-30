@@ -1,5 +1,5 @@
 import {batches,money,today,addDays,pretty,person,counters,bill,plans,revision,apply,initialize,transact,readState,validDate,seed,lastClosedMonth} from './model.mjs';
-import {locales,parseLocal,canUseLocal,interpret} from './parse.mjs';
+import {locales,parseLocal,canUseLocal,interpret,trimSpeechOpening} from './parse.mjs';
 import {whatsappIntent,announcementDraft,whatsappLink,unpaidForClosedMonth,reminderMessage,parseWhatsAppThread,whatsappThreadLimit} from './whatsapp.mjs';
 
 const icons={
@@ -147,7 +147,14 @@ const copy={
   'Enter a kitchen name.':['Kitchen ka naam likhein.','रसोई का नाम लिखें।'],
   'Appearance':['Appearance','दिखावट'],'Light':['Light','हल्का'],'Dark':['Dark','गहरा'],
   'Choose a comfortable screen appearance.':['Aankhon ke liye comfortable theme chunein.','आँखों को आराम देने वाली थीम चुनें।'],
-  'Voice & Kitchen Preferences':['Voice aur kitchen ki settings','आवाज़ और रसोई की पसंद'],
+  'Voice & Readback':['Voice aur jawab','आवाज़ और जवाब'],
+  'Readback voice':['Jawab ki awaaz','जवाब की आवाज़'],
+  'rupees':['rupaye','रुपये'],' to ':['se','से'],
+  'Auto (best available)':['Auto (sabse achhi awaaz)','अपने आप (सबसे अच्छी आवाज़)'],
+  'Test voice':['Awaaz sun kar dekhein','आवाज़ सुनकर देखें'],
+  'Playing voice preview…':['Awaaz ka sample chal raha hai…','आवाज़ का नमूना चल रहा है…'],
+  'Could not play this voice. Try another.':['Yeh awaaz nahi chali. Doosri chunein.','यह आवाज़ नहीं चली। कोई और चुनें।'],
+  'Hello! I’m Suvaak. Shall we see how many tiffins we need today?':['Namaste! Main Suvaak hoon. Chaliye dekhein, aaj kitne tiffin banane hain?','नमस्ते! मैं सुवाक् हूँ। चलिए देखें, आज कितने टिफिन बनाने हैं?'],
   'Read responses aloud':['Jawab bolkar sunayein','जवाब बोलकर सुनाएँ'],'Hear Suvaak’s replies when speech playback is supported.':['Browser support kare to Suvaak jawab bolkar sunayega.','ब्राउज़र में सुविधा होने पर सुवाक् जवाब बोलकर सुनाएगा।'],
   'On':['On','चालू'],'Off':['Off','बंद'],'Speech playback is unavailable in this browser.':['Is browser mein voice feedback available nahi hai.','इस ब्राउज़र में आवाज़ सुनाने की सुविधा उपलब्ध नहीं है।'],
   'Readiness':['Readiness','तैयारी की स्थिति'],'Microphone':['Microphone','माइक्रोफ़ोन'],'Coarena':['Coarena','Coarena'],
@@ -267,7 +274,7 @@ const copy={
   'Review the change':['Review the change','बदलाव देखें'],'No space for this order':['Jagah nahi hai','इस ऑर्डर के लिए जगह नहीं है'],
   'Try a different date or meal.':['Dusri date ya meal chunein.','दूसरी तारीख या खाना चुनें।'],'Check lunch instead':['Lunch check karein','दोपहर का खाना देखें'],
   'Can you take this order?':['Order le sakte hain?','क्या यह ऑर्डर ले सकते हैं?'],
-  'Up to {0} meals are available: {1}. Which option?':['{0} tiffin tak ho sakte hain: {1}. Kaunsa option?','{0} टिफिन तक बन सकते हैं: {1}। कौन सा विकल्प?'],
+  'Up to {0} meals are available: {1}. Which option?':['{0} tiffin tak bana sakte hain. {1}. Kaunsa time theek rahega?','{0} टिफिन तक बना सकते हैं। {1}। कौन सा समय ठीक रहेगा?'],
   ' and ':[' aur ',' और '],
   '{0} meals only':['{0} meals only','सिर्फ {0} टिफिन'],'All {0} meals':['All {0} meals','सभी {0} टिफिन'],
   'Partial plan':['Partial plan','कुछ टिफिन'],'Full split':['Full split','दो समय में पूरे टिफिन'],'Full plan':['Full plan','पूरे टिफिन'],
@@ -293,7 +300,13 @@ const copy={
   'Tap Confirm or speak during the confirmation prompt':['Confirm dabayein ya bolkar confirm karein','पक्का करें या बोलकर पुष्टि करें'],
   'Nothing to confirm':['Confirm karne ko kuch nahi','पक्का करने के लिए कुछ नहीं'],'Review an active draft first.':['Pehle change dekhein.','पहले बदलाव देखें।'],
   'Check the command':['Message check karein','संदेश जांचें'],
-  'Try “Can we make 20 extra lunch meals tomorrow?” or “Reduce Sharma ji’s daily tiffins by two from tomorrow.”':['Try “Kal 20 extra lunch kar sakte hain?” or “Sharma ji ke kal se do tiffin kam.”','कहें “कल 20 एक्स्ट्रा लंच कर सकते हैं?” या “शर्मा जी के कल से दो टिफिन कम।”'],
+  'Could you say that another way? Try one of these.':['Ek baar doosre tareeke se bolenge? Inmein se ek try karein.','क्या आप इसे दूसरे तरीके से कह सकते हैं? इनमें से एक आज़माएँ।'],
+  'How many meals should we prepare today?':['Aaj kitna banana hai?','आज कितना बनाना है?'],
+  'Show today’s totals':['Aaj ka hisaab batao','आज का हिसाब बताओ'],
+  'Kitchen update':['Kitchen ka hisaab','रसोई की जानकारी'],
+  'For {0}, there are {1} lunch and {2} dinner tiffins to prepare.':['{0} ko {1} lunch aur {2} dinner tiffin banane hain.','{0} को दोपहर के {1} और रात के {2} टिफिन बनाने हैं।'],
+  'For {0}, there are {1} {2} tiffins to prepare.':['{0} ko {1} {2} tiffin banane hain.','{0} को {2} के लिए {1} टिफिन बनाने हैं।'],
+  'For {0}, confirmed meals total {1}. You received {2} that day.':['{0} ke pakke tiffin ka total {1} hai. Us din {2} mile.','{0} के पक्के टिफिन की कुल रकम {1} है। उस दिन {2} मिले।'],
   'Draft discarded':['Draft discarded','बदलाव रद्द'],'Your change was cancelled.':['Draft cancel kar diya.','आपका बदलाव रद्द हो गया।'],
   'Saved':['Saved','सेव हो गया'],'Change undone':['Change undone','बदलाव वापस लिया'],
   'Last change undone. Linked records restored.':['Pichla change wapas ho gaya.','पिछला बदलाव वापस हो गया।'],
@@ -316,13 +329,14 @@ const copy={
   'Edit proposed action':['Edit proposed action','बदलाव की जानकारी बदलें'],'Review your changes when ready.':['Change check karke review karein.','बदलाव की जांच करके देखें।']
 };
 const preferenceKey='chalao-settings-v1';
-const defaults={kitchenName:'',ownerName:'',area:'',theme:'light',language:'Hinglish',voiceFeedback:true,followUpListen:false};
+const defaults={kitchenName:'',ownerName:'',area:'',theme:'light',language:'Hinglish',voiceFeedback:true,followUpListen:false,readbackVoices:{}};
 const trimProfile=value=>typeof value==='string'?value.trim().slice(0,100):'';
 function readPreferences(){
   try{
     const data=JSON.parse(localStorage.getItem(preferenceKey)||'{}')||{};
     return {...defaults,kitchenName:trimProfile(data.kitchenName),ownerName:trimProfile(data.ownerName),area:trimProfile(data.area),
-      theme:data.theme==='dark'?'dark':'light',language:['English','Hinglish','Hindi'].includes(data.language)?data.language:'Hinglish',voiceFeedback:data.voiceFeedback!==false,followUpListen:data.followUpListen===true};
+      theme:data.theme==='dark'?'dark':'light',language:Object.hasOwn(locales,data.language)?data.language:'Hinglish',voiceFeedback:data.voiceFeedback!==false,followUpListen:data.followUpListen===true,
+      readbackVoices:Object.fromEntries(Object.keys(locales).filter(lang=>typeof data.readbackVoices?.[lang]==='string').map(lang=>[lang,data.readbackVoices[lang]]))};
   }catch{return {...defaults};}
 }
 let preferences=readPreferences(), setupDraft=null;
@@ -370,7 +384,7 @@ let state=initialize(undefined,emptyKitchen);
 let active='home', homeDay='today', draft=null, dialogue=null, lastReply='', lastInput='', pending=false;
 let speechMode='idle', speechMessage='Mic ready · push to talk';
 let deliveryFilter='all', ordersFromHome=false;
-let dateClarification=[], commandDate=null;
+let dateClarification=[], commandDate=null, queryAfterDate=null;
 const selectedDate=()=>active==='home'?(homeDay==='tomorrow'?addDays(today(),1):today()):customDate||(active==='tomorrow'?addDays(today(),1):today());
 const db=()=>state.db;
 const kitchenIsEmpty=({db,history})=>!db.customers.length&&!db.records.length&&!db.payments.length&&!db.whatsappDrafts?.length&&!history.length;
@@ -437,11 +451,13 @@ function render() {
   renderAssistant();
   updateSpeechUI();
 }
-function homeView(date){
+function mealsToPrepare(date,meal){
   // Show the outstanding cooking work on the selected day, not completed or unconfirmed meals.
-  const rows=db().records.filter(r=>r.date===date&&r.status==='confirmed');
-  const lunch=sum(rows.filter(r=>batches[r.batch].meal==='lunch'));
-  const dinner=sum(rows.filter(r=>batches[r.batch].meal==='dinner'));
+  return sum(db().records.filter(row=>row.date===date&&row.status==='confirmed'&&batches[row.batch].meal===meal));
+}
+function homeView(date){
+  const lunch=mealsToPrepare(date,'lunch');
+  const dinner=mealsToPrepare(date,'dinner');
   const orders=db().records.filter(r=>r.date===date);
   const count=orderGroups(orders.filter(r=>r.status==='decision')).length;
   const waiting=new Set(orders.filter(r=>r.status==='reserved').map(r=>r.group)).size;
@@ -629,8 +645,9 @@ function settingsView(){
     '<details id="profile-details" class="settings-card settings-profile" '+(profileExpanded?'open':'')+'><summary><h2 class="profile-card-title">'+t('Kitchen Profile')+'<span class="fine">'+t('Edit profile')+'</span></h2></summary><div class="profile-form-body">'+profileForm+'</div></details>'+
     '<section class="settings-card"><h2>'+t('Appearance')+'</h2><p class="fine">'+t('Choose a comfortable screen appearance.')+'</p>'+themeChoice+'</section>'+
     '<section class="settings-card"><h2>'+t('Language')+'</h2><label class="field"><span>'+t('Language')+'</span><select id="profile-language">'+languageOptions+'</select></label></section>'+
-    '<section class="settings-card"><h2>'+t('Voice & Kitchen Preferences')+'</h2><div class="preference-row"><div><strong id="readback-label">'+t('Read responses aloud')+'</strong><p class="fine" id="readback-description">'+t('Hear Suvaak’s replies when speech playback is supported.')+'</p></div><button type="button" class="readback-switch" role="switch" aria-checked="'+preferences.voiceFeedback+'" aria-labelledby="readback-label" aria-describedby="readback-description" data-act="toggle-readback"><span class="switch-track"><span></span></span><span>'+t(preferences.voiceFeedback?'On':'Off')+'</span></button></div>'+
-    (!synth||!window.SpeechSynthesisUtterance?'<p class="fine readback-note">'+t('Speech playback is unavailable in this browser.')+'</p>':'')+
+    '<section class="settings-card"><h2>'+t('Voice & Readback')+'</h2><div class="preference-row"><div><strong id="readback-label">'+t('Read responses aloud')+'</strong><p class="fine" id="readback-description">'+t('Hear Suvaak’s replies when speech playback is supported.')+'</p></div><button type="button" class="readback-switch" role="switch" aria-checked="'+preferences.voiceFeedback+'" aria-labelledby="readback-label" aria-describedby="readback-description" data-act="toggle-readback"><span class="switch-track"><span></span></span><span>'+t(preferences.voiceFeedback?'On':'Off')+'</span></button></div>'+
+    (synth&&window.SpeechSynthesisUtterance?'<div class="readback-picker"><label class="field" for="readback-voice"><span>'+t('Readback voice')+'</span><select id="readback-voice">'+readbackOptions()+'</select></label>'+
+    button('Test voice','test-voice','outline')+'</div><p class="fine readback-note" id="voice-test-status" role="status"></p>':'<p class="fine readback-note">'+t('Speech playback is unavailable in this browser.')+'</p>')+
     '<div class="preference-row"><div><strong id="follow-up-label">'+t('Listen after a question')+'</strong><p class="fine" id="follow-up-description">'+t('Opens the mic for up to 5 seconds after a clarification.')+'</p></div>'+
     '<button type="button" class="readback-switch" role="switch" aria-checked="'+preferences.followUpListen+'" aria-labelledby="follow-up-label" aria-describedby="follow-up-description" data-act="toggle-follow-up"><span class="switch-track"><span></span></span><span>'+t(preferences.followUpListen?'On':'Off')+'</span></button></div>'+
     '<div class="settings-status-title"><h3>'+t('Readiness')+'</h3>'+button('Check status','check-readiness','outline')+'</div><div id="settings-readiness" aria-live="polite">'+readinessView()+'</div></section>'+
@@ -839,6 +856,37 @@ let recognition=null, talking=false, speechToken=0, listenTimer=null, readbackTi
 let micAccessChecked=false;
 const Recognition=window.SpeechRecognition||window.webkitSpeechRecognition;
 const transcript=$('#transcript'), heard=$('#heard-text'), mic=$('#mic'), synth=window.speechSynthesis;
+const voiceId=voice=>voice.voiceURI||voice.lang+'|'+voice.name;
+const voiceLocale=voice=>voice.lang.toLowerCase().replaceAll('_','-');
+function rankedVoices(){
+  const locale=locales[language()].toLowerCase();
+  const score=voice=>{
+    const tag=voiceLocale(voice);
+    const match=tag===locale?40:tag.split('-')[0]===locale.split('-')[0]?10:0;
+    const quality=/enhanced|premium|natural|neural|siri/i.test(voice.name)?8:/google/i.test(voice.name)?5:0;
+    return match+quality+(voice.localService?2:0)+(voice.default?1:0);
+  };
+  return Array.from(synth?.getVoices()??[]).sort((a,b)=>score(b)-score(a));
+}
+function readbackOptions(){
+  const saved=preferences.readbackVoices[language()];
+  return '<option value="">'+esc(t('Auto (best available)'))+'</option>'+rankedVoices().map(voice=>
+    '<option value="'+esc(voiceId(voice))+'" '+(voiceId(voice)===saved?'selected':'')+'>'+esc(voice.name+' · '+voice.lang)+'</option>').join('');
+}
+function refreshVoicePicker(){
+  const select=$('#readback-voice');
+  if(active==='settings'&&select)select.innerHTML=readbackOptions();
+}
+function shapeReadback(text){
+  const currency=t('rupees');
+  return text.replace(/₹([\d,]+(?:\.\d+)?)/g,(_,amount)=>amount.replaceAll(',','')+' '+currency)
+    .replace(/\s*·\s*/g,', ').replace(/\s*→\s*/g,' '+t(' to ')+' ')
+    .replace(/([^.!?।])\n+/g,'$1. ').replace(/\n+/g,' ').trim();
+}
+function voiceTestStatus(message=''){
+  const status=$('#voice-test-status');
+  if(active==='settings'&&status)status.textContent=message?t(message):'';
+}
 function updateSpeechUI(){
   mic.dataset.mode=speechMode;
   $('#main-content').dataset.speechMode=speechMode;
@@ -865,7 +913,7 @@ function focusTranscript(){
   transcript.focus();
 }
 function updateHeard(value) {
-  heard.value=value;
+  if(heard.value!==value)heard.value=value;
   $('#heard-form').hidden=!value;
 }
 function clearListenTimer(){
@@ -882,9 +930,10 @@ function stopSpeech(){
   speechToken++;
   if(readbackTimer!==null){clearTimeout(readbackTimer);readbackTimer=null;}
   if(talking){talking=false;synth?.cancel();}
+  if(active==='settings')voiceTestStatus();
   idle();
 }
-function say(text,onQuestionEnd=null) {
+function say(text,onQuestionEnd=null,testVoice=false) {
   stopSpeech();
   if(!synth || !window.SpeechSynthesisUtterance) {
     setSpeech('error','Spoken replies unavailable · read on screen');
@@ -892,17 +941,23 @@ function say(text,onQuestionEnd=null) {
   }
   const token=++speechToken;
   talking=true;
-  const utter=new window.SpeechSynthesisUtterance(text.replaceAll('₹','rupees '));
-  utter.lang=language()==='English'?'en-IN':'hi-IN';
-  const voices=synth.getVoices();
-  const voice=voices.find(v=>v.lang===utter.lang)||voices.find(v=>v.lang.startsWith(utter.lang.slice(0,2)));
+  const utter=new window.SpeechSynthesisUtterance(shapeReadback(text));
+  const locale=locales[language()];
+  const voices=rankedVoices();
+  const voice=voices.find(v=>voiceId(v)===preferences.readbackVoices[language()])||
+    voices.find(v=>voiceLocale(v).split('-')[0]===locale.split('-')[0]);
   if(voice)utter.voice=voice;
+  utter.lang=voice?.lang||locale;
+  utter.rate=language()==='English'?0.95:0.92;
+  utter.pitch=1.03;
   setSpeech('speaking','Speaking…');
+  if(testVoice)voiceTestStatus('Playing voice preview…');
   const finish=(error=false)=>{
     if(token!==speechToken||!talking)return;
     talking=false;
     if(readbackTimer!==null){clearTimeout(readbackTimer);readbackTimer=null;}
-    if(error)setSpeech('error','Spoken reply unavailable · read on screen');
+    if(testVoice){idle();voiceTestStatus(error?'Could not play this voice. Try another.':'');}
+    else if(error)setSpeech('error','Spoken reply unavailable · read on screen');
     else {idle();onQuestionEnd?.();}
   };
   utter.onend=()=>finish();
@@ -963,15 +1018,20 @@ async function startSpeech(followUp=false) {
   if(!automatic)$('.voice').scrollIntoView({block:'nearest'});
   current.onresult=event=>{
     if(recognition!==current)return;
-    final='';partial='';confidence=null;alternates=[];
+    const finished=[], unfinished=[];
     for(const result of Array.from(event.results)){
-      if(result.isFinal){
-        final+=' '+result[0].transcript;
-        if(Number.isFinite(result[0].confidence))confidence=confidence===null?result[0].confidence:Math.min(confidence,result[0].confidence);
-        alternates.push(...Array.from(result).slice(1).map(a=>a.transcript));
-      }else partial+=' '+result[0].transcript;
+      if(!result[0])continue;
+      if(result.isFinal)finished.push(Array.from(result));
+      else unfinished.push(result[0].transcript.trim());
     }
-    updateHeard((final+partial).trim());
+    const segments=finished.map(result=>result[0].transcript.trim());
+    const scores=finished.map(result=>result[0].confidence).filter(score=>Number.isFinite(score)&&score>0);
+    confidence=scores.length?Math.min(...scores):null;
+    final=segments.join(' ').trim();
+    partial=unfinished.join(' ').trim();
+    alternates=finished.flatMap((result,index)=>result.slice(1).map(alt=>
+      segments.map((segment,i)=>i===index?alt.transcript.trim():segment).join(' ')));
+    updateHeard([final,partial].filter(Boolean).join(' '));
   };
   const silence=()=>{
     if(partial.trim())setSpeech('error','Partial transcript · edit and review');
@@ -1016,25 +1076,46 @@ function recognitionError(code){
 let parseVersion=0;
 function clearDraft(){
   parseVersion++;
-  pending=false;draft=null;dialogue=null;dateClarification=[];commandDate=null;
+  pending=false;draft=null;dialogue=null;dateClarification=[];commandDate=null;queryAfterDate=null;
   stopSpeech();
 }
 const newDraft=(kind,values={})=>({kind,customer:null,meal:kind==='revision'?'lunch':null,...values});
 const isCommand=kind=>['capacity','revision','order'].includes(kind);
+const commandExamples=['How many meals should we prepare today?','Show today’s totals'];
+function suggestCommands(){
+  announce(l('Check the command'),l('Could you say that another way? Try one of these.'),{
+    controls:false,
+    choices:()=>commandExamples.map((label,index)=>button(label,'example-command','example-chip outline',index))
+  });
+}
+function showKitchenQuery({kind,meal},date){
+  let reply;
+  if(kind==='report'){
+    const charges=orderValue(db().records.filter(row=>row.date===date&&['confirmed','completed'].includes(row.status)));
+    const payments=db().payments.filter(payment=>payment.date===date).reduce((total,payment)=>total+payment.amount,0);
+    reply=l('For {0}, confirmed meals total {1}. You received {2} that day.',()=>dateLabel(date),money(charges),money(payments));
+  }else if(meal){
+    reply=l('For {0}, there are {1} {2} tiffins to prepare.',()=>dateLabel(date),mealsToPrepare(date,meal),l(meal==='lunch'?'Lunch':'Dinner'));
+  }else{
+    reply=l('For {0}, there are {1} lunch and {2} dinner tiffins to prepare.',()=>dateLabel(date),mealsToPrepare(date,'lunch'),mealsToPrepare(date,'dinner'));
+  }
+  announce(l('Kitchen update'),reply,{notice:true,controls:false});
+}
 async function handle(raw,signal={}) {
   if(!raw.trim())return;
   lastInput=raw;
   const date=today();
-  const addCustomer=raw.trim().match(/^(?:add (?:a )?(?:new )?customer|(?:naya )?customer (?:jodo|add karo)|(?:नया\s+)?ग्राहक\s+(?:जोड़ो|जोड़ें))(?=\s|[.!।]|$)\s*(.*?)\s*[.!।]?$/iu);
+  const command=trimSpeechOpening(raw);
+  const addCustomer=command.match(/^(?:add (?:a )?(?:new )?customer|(?:naya )?customer (?:jodo|add karo)|(?:नया\s+)?ग्राहक\s+(?:जोड़ो|जोड़ें))(?=\s|[.!।]|$)\s*(.*?)\s*[.!।]?$/iu);
   if(addCustomer&&!pending){beginCustomer(addCustomer[1]);return;}
-  const special=whatsappIntent(raw);
+  const special=whatsappIntent(command);
   if(special&&!pending){
     clearDraft();
     if(special.kind==='announcement')showAnnouncement(special,date);
     else {draft={kind:'reminders',month:lastClosedMonth(date)};showReminders();}
     return;
   }
-  let p=parseLocal(raw,db().customers,date);
+  let p=parseLocal(command,db().customers,date);
   const questionable=signal.voice && signal.confidence!==null && signal.confidence!==undefined && signal.confidence>0 && signal.confidence<0.55;
   if(p.kind==='cancel'){clearDraft();announce(l('Draft discarded'),l('Your change was cancelled.'),{controls:false,notice:true,speak:false});return;}
   if(p.kind==='undo'&&!questionable){await commit({kind:'undo'});return;}
@@ -1048,10 +1129,25 @@ async function handle(raw,signal={}) {
   if(draft && ['delivery','payment','whatsapp-draft','whatsapp-import','reminders','customer-phone','customer-create'].includes(draft.kind))return;
   if(draft?.ready && ['decision','status'].includes(draft.kind))return;
   if(pending)return;
+  if(p.negated){
+    if(!draft){dateClarification=[];queryAfterDate=null;suggestCommands();}
+    else setSpeech('error','Speech recognition failed · try again or type');
+    return;
+  }
   if(!draft&&dateClarification.length&&p.date&&(!p.kind||p.kind==='capacity')&&!p.qty&&!p.meal){
     selectStandaloneDate(p.date);return;
   }
   if(!draft&&commandDate&&!p.date&&!p.dateConflict)p={...p,date:commandDate};
+  if(p.kind==='report'||p.kind==='prep'){
+    if(draft)return;
+    if(p.dateConflict){
+      queryAfterDate=p;askStandaloneDate(p.dateOptions);
+    }else{
+      dateClarification=[];queryAfterDate=null;commandDate=null;
+      showKitchenQuery(p,p.date||date);
+    }
+    return;
+  }
   if(draft&&!draft.ready&&document.querySelector('[data-field]'))pullFields();
   const prior=draft?.ready;
   let parsed=p;
@@ -1061,7 +1157,7 @@ async function handle(raw,signal={}) {
     setSpeech('busy','Thinking…');
     const context={date,customers:db().customers.map(({id,name,locality})=>({id,name,locality})),
       pending:draft?{kind:draft.kind,date:draft.date,meal:draft.meal,qty:draft.qty,scope:draft.scope}:null};
-    parsed=await interpret(raw,p,context);
+    parsed=await interpret(command,p,context);
     if(request!==parseVersion)return;
     pending=false;
   }
@@ -1071,14 +1167,12 @@ async function handle(raw,signal={}) {
   const isNew=!draft || (mayReplace&&!parsed.correction && (prior||draft.kind!==parsed.kind));
   if(isNew && !isCommand(parsed.kind)) {
     if(parsed.dateConflict){
-      dateClarification=parsed.dateOptions;commandDate=null;
-      announce(l('Delivery date'),dateQuestion(dateClarification),{choices:()=>dateClarification.map(day=>button(dateLabel(day,true),'standalone-date','choice outline',day)),controls:false,followUp:true});return;
+      queryAfterDate=null;askStandaloneDate(parsed.dateOptions);return;
     }
     if(parsed.scopeConflict){announce(l('How often?'),l('One day or every day until month-end?'));return;}
-    const message=l('Try “Can we make 20 extra lunch meals tomorrow?” or “Reduce Sharma ji’s daily tiffins by two from tomorrow.”');
-    announce(l('Check the command'),message,{speak:false,error:true});return;
+    suggestCommands();return;
   }
-  if(isNew){draft=newDraft(parsed.kind);dateClarification=[];commandDate=null;}
+  if(isNew){draft=newDraft(parsed.kind);dateClarification=[];commandDate=null;queryAfterDate=null;}
   const d=draft;
   d.ready=false;
   if(parsed.dateConflict){d.date=null;d.dateOptions=parsed.dateOptions;d.plan=null;d.selected=null;}
@@ -1094,7 +1188,6 @@ async function handle(raw,signal={}) {
   for(const key of ['date','meal','qty','scope','direction','preferred']){
     if(key==='qty' && (customerReply||parsed.unsureQty||questionable||alternativeQuantity))continue;
     if(key==='scope' && parsed.select)continue;
-    if(parsed.correction && !isNew && ((parsed.meal && key!=='meal')||(!parsed.meal&&parsed.qty&&key!=='qty')))continue;
     if(parsed[key]!==null && parsed[key]!==undefined && parsed[key]!==d[key]){
       d[key]=parsed[key];
       if(key==='date')d.dateOptions=null;
@@ -1105,17 +1198,27 @@ async function handle(raw,signal={}) {
     }
   }
   if(parsed.select && d.kind!=='revision'){d.selected=parsed.select;d.plan=null;d.preferred=null;}
-  if(!parsed.correction && parsed.candidates.length){
+  if((!parsed.correction||isNew)&&parsed.candidates.length){
     d.candidates=parsed.candidates.filter(id=>d.kind!=='revision'||person(db(),id)?.end);
     if(d.candidates.length===1)d.customer=d.candidates[0];
     else if(!d.customer||!d.candidates.includes(d.customer))d.customer=null;
   }else if(!parsed.unmatchedLocality && d.kind!=='revision' && !d.customer && (parsed.explicitCustomer ||
     (d.plan && !parsed.kind&&!parsed.correction&&!parsed.qty&&!parsed.date&&!parsed.meal&&/^[\p{L} .'-]{2,52}$/u.test(raw)))) {
-    d.customer='new';d.newName=parsed.explicitCustomer||raw.trim();
+    d.customer='new';d.newName=parsed.explicitCustomer||command;
   }
   refresh();
 }
+function askStandaloneDate(dates){
+  dateClarification=dates;commandDate=null;
+  announce(l('Delivery date'),dateQuestion(dates),{choices:()=>dates.map(day=>button(dateLabel(day,true),'standalone-date','choice outline',day)),controls:false,followUp:true});
+}
 function selectStandaloneDate(date){
+  if(queryAfterDate){
+    const query=queryAfterDate;
+    queryAfterDate=null;dateClarification=[];
+    showKitchenQuery(query,date);
+    return;
+  }
   commandDate=date;dateClarification=[];
   announce(l('Delivery date'),l('What should I do for {0}?',()=>dateLabel(date,true)),{controls:false,followUp:true});
 }
@@ -1442,6 +1545,15 @@ $('#view').addEventListener('submit',e=>{
   render();$('#profile-details > summary')?.focus({preventScroll:true});
 });
 document.addEventListener('change',e=>{
+  if(e.target.id==='readback-voice'&&active==='settings'){
+    stopSpeech();
+    const selected=e.target.value;
+    if(!selected||rankedVoices().some(voice=>voiceId(voice)===selected)){
+      savePreferences({readbackVoices:{...preferences.readbackVoices,[language()]:selected}});
+      render();$('#readback-voice')?.focus({preventScroll:true});
+    }
+    return;
+  }
   if(e.target.id==='whatsapp-import-date'){importDate=validDate(e.target.value)?e.target.value:'';return;}
   if(e.target.id==='reminder-month'&&draft?.kind==='reminders'){
     const month=e.target.value;
@@ -1469,6 +1581,7 @@ document.addEventListener('change',e=>{
   if(e.target.dataset.field==='customer'&&draft){pullFields();refresh(false);}
 });
 mic.addEventListener('click',startSpeech);
+synth?.addEventListener?.('voiceschanged',refreshVoicePicker);
 document.addEventListener('visibilitychange',()=>{if(document.hidden)stopSpeech();});
 window.addEventListener('pagehide',stopSpeech);
 window.addEventListener('storage',e=>{
@@ -1502,6 +1615,11 @@ document.addEventListener('click',async e=>{
     active=settingsReturn;resetArmed=false;settingsNotice='';render();window.scrollTo(0,0);$('#settings-open')?.focus({preventScroll:true});return;
   }
   if(active==='settings'){
+    if(act==='test-voice'){
+      const sample='Hello! I’m Suvaak. Shall we see how many tiffins we need today?';
+      say(t(sample),null,true);
+      return;
+    }
     if(act==='set-theme'&&['light','dark'].includes(arg)){
       savePreferences({theme:arg});render();$('#view [data-act="set-theme"][data-arg="'+arg+'"]')?.focus({preventScroll:true});return;
     }
@@ -1526,7 +1644,11 @@ document.addEventListener('click',async e=>{
     if(act==='reset-confirm'&&resetArmed){await switchKitchen(resetArmed,true);return;}
     return;
   }
-  if(act==='dismiss'){dialogue=null;dateClarification=[];commandDate=null;renderAssistant();mic.focus({preventScroll:true});return;}
+  if(act==='dismiss'){dialogue=null;dateClarification=[];commandDate=null;queryAfterDate=null;renderAssistant();mic.focus({preventScroll:true});return;}
+  if(act==='example-command'&&Object.hasOwn(commandExamples,arg)){
+    dateClarification=[];commandDate=null;queryAfterDate=null;
+    await handle(t(commandExamples[arg]));return;
+  }
   if(act==='standalone-date'&&dateClarification.includes(arg)){selectStandaloneDate(arg);return;}
   if(act==='undo'){await commit({kind:'undo'});return;}
   if(act==='home-day'){homeDay=arg;render();$('#heading [aria-pressed="true"]')?.focus({preventScroll:true});return;}

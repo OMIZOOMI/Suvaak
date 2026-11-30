@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {seed,counters,plans,apply,bill,initialize,readState,transact,today,addDays,revision} from '../public/model.mjs';
 import {parseLocal,canUseLocal} from '../public/parse.mjs';
+import {whatsappIntent} from '../public/whatsapp.mjs';
 import {parseRequest,appHandler} from '../src/server.mjs';
 const date='2026-11-27', tomorrow='2026-11-28', month='2026-11';
 const order={kind:'order',date:tomorrow,customer:'g0',plan:[{batch:'early',qty:12},{batch:'late',qty:8}],message:'Namaste!'};
@@ -72,6 +73,48 @@ test('mixed-language commands clarify names, dates, uncertain quantities and cor
  assert.equal(parse('Kal do ya bees extra lunch kar sakte hain?').unsureQty,true);
  assert.equal(parse('Today or tomorrow for lunch?').dateConflict,true);
  assert.equal(parse('Haan, confirm karo').kind,'confirm');
+});
+
+test('conversational fillers and transcription variants keep names, localities and intent intact',()=>{
+  const parse=text=>parseLocal(text,seed(date).customers,date);
+  const command=parse('Hello Suvaak, arre suno, ek kaam karo bhai, Raajesh Sarma ke kal se actually दो tifin कम, please');
+  assert.equal(command.kind,'revision');
+  assert.equal(command.date,tomorrow);
+  assert.equal(command.qty,2);
+  assert.deepEqual(command.candidates,['s0']);
+  assert.deepEqual(parse('umm, Nehaa Sharma, em gee road wale').candidates,['s1']);
+  assert.deepEqual(parse('सुनो, सैक्टर चौदह वाले').candidates,['s0']);
+  assert.deepEqual(parse('secktor १४० wale').candidates,[]);
+});
+
+test('same-field corrections replace the rejected value and preserve explicit alternatives',()=>{
+  const parse=text=>parseLocal(text,seed(date).customers,date);
+  const next=addDays(date,2);
+  assert.equal(parse('kal nahi parso').date,next);
+  assert.equal(parse('कल नहीं परसों').date,next);
+  assert.equal(parse('do nahi teen tiffin').qty,3);
+  assert.equal(parse('20 nahi १५ lunch').qty,15);
+  assert.equal(parse('no wait 3').qty,3);
+  assert.equal(parse('20 lunch, no wait 15, no wait 16').qty,16);
+  assert.equal(parse('lunch nahi dinner').meal,'dinner');
+  const full=parse('Arre kal nahi parson 20 nahi 15 lunch chahiye');
+  assert.deepEqual({kind:full.kind,date:full.date,qty:full.qty,meal:full.meal},{kind:'order',date:next,qty:15,meal:'lunch'});
+  assert.equal(parse('kal ya parson').dateConflict,true);
+  assert.equal(parse('do ya teen').unsureQty,true);
+  assert.equal(parse('kal 3 lunches nahi chahiye').negated,true);
+  assert.equal(parse('kal 3 lunches nahi chahiye').kind,null);
+});
+
+test('colloquial Roman and Devanagari kitchen queries and group messages stay local',()=>{
+  const parse=text=>parseLocal(text,seed(date).customers,date);
+  assert.equal(parse('Suno, aaj ka hisaab batao').kind,'report');
+  assert.equal(parse('आज का हिसाब बताओ').kind,'report');
+  assert.equal(parse('aaj kitna banana hai?').kind,'prep');
+  assert.equal(parse('आज कितने लंच बनाने हैं?').meal,'lunch');
+  assert.deepEqual(whatsappIntent('Sabko msg bhej do ki kal ki delivery late hogi'),{
+    kind:'announcement',type:'timing',message:'kal ki delivery late hogi'
+  });
+  assert.equal(whatsappIntent('सबको मैसेज भेज दो आज की डिलीवरी 2 बजे है').message,'आज की डिलीवरी 2 बजे है');
 });
 
 test('locality replies resolve a customer without supplying a tiffin quantity',()=>{
@@ -499,10 +542,61 @@ test('a stale review offers Review again and requires a fresh confirmation',asyn
 });
 
 test('the standalone marker suppresses Coarena requests for unresolved commands',async()=>{
-  const {send,parseCalls,stub}=await clientHarness({localOnly:true});
-  await send('Make the usual arrangement');
+  const {send,parseCalls,stub,click,browserStorage}=await clientHarness({localOnly:true});
+  const before=readState(browserStorage);
+  await send('Make the usual arrangement',{voice:true});
   assert.equal(parseCalls.length,0);
   assert.match(stub('#assistant').innerHTML,/Message check karein/);
+  assert.equal(stub('#assistant').innerHTML.match(/data-act="example-command"/g).length,2);
+  await click('example-command','0');
+  assert.match(stub('#assistant').innerHTML,/42 lunch aur 16 dinner tiffin/);
+  await send('सुنو, आज का हिसाब बताओ');
+  assert.match(stub('#assistant').innerHTML,/pakke tiffin ka total ₹6,800/);
+  await send('Kal ya parson kitne tiffin banana hai?');
+  assert.match(stub('#assistant').innerHTML,/data-act="standalone-date"/);
+  await send('Kal');
+  assert.match(stub('#assistant').innerHTML,/50 lunch aur 25 dinner tiffin/);
+  await send('Arre, sabko msg bhej do ki kal ki delivery late hogi');
+  assert.match(stub('#assistant').innerHTML,/kal ki delivery late hogi/);
+  assert.doesNotMatch(stub('#assistant').innerHTML,/api\.whatsapp\.com/);
+  assert.deepEqual(readState(browserStorage),before);
+});
+
+test('readback ranks voices by locale and quality, then honors a saved device voice',async()=>{
+  const utterances=[], events=new Map();
+  const basic={lang:'hi-IN',name:'Hindi default',voiceURI:'basic',default:true,localService:true};
+  const natural={lang:'hi-IN',name:'Google Hindi Natural',voiceURI:'natural'};
+  const english={lang:'en-IN',name:'English India Siri',voiceURI:'english'};
+  let voices=[basic,english];
+  const {click,stub,registry,browserStorage,send}=await clientHarness({
+    speech:{SpeechSynthesisUtterance:class{constructor(text){this.text=text;}},
+      speechSynthesis:{getVoices:()=>voices,speak:utterance=>utterances.push(utterance),cancel(){},
+        addEventListener:(name,fn)=>events.set(name,fn)}},
+    timers:{setTimeout:()=>1,clearTimeout(){}}
+  });
+  await click('settings-open');
+  assert.match(stub('#view').innerHTML,/Auto \(sabse achhi awaaz\)/);
+  voices=[basic,english,natural];
+  events.get('voiceschanged')();
+  assert.match(stub('#readback-voice').innerHTML,/Google Hindi Natural.*Hindi default.*English India Siri/);
+  await click('test-voice');
+  assert.equal(utterances.at(-1).voice,natural);
+  assert.equal(utterances.at(-1).lang,'hi-IN');
+  assert.equal(utterances.at(-1).rate,0.92);
+  assert.equal(utterances.at(-1).pitch,1.03);
+  const change=registry.get('change');
+  change({target:{id:'readback-voice',value:'basic'}});
+  assert.equal(JSON.parse(browserStorage.getItem('chalao-settings-v1')).readbackVoices.Hinglish,'basic');
+  await click('test-voice');
+  assert.equal(utterances.at(-1).voice,basic);
+  await click('settings-back');
+  await send('aaj ka hisaab batao');
+  assert.match(utterances.at(-1).text,/6800 rupaye/);
+  change({target:{id:'language',value:'English'}});
+  await click('settings-open');
+  await click('test-voice');
+  assert.equal(utterances.at(-1).voice,english);
+  assert.equal(utterances.at(-1).rate,0.95);
 });
 
 test('a mic tap requests audio access before recognition and ignores a grant after navigation',async()=>{

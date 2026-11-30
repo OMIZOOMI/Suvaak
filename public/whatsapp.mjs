@@ -4,19 +4,21 @@ import {normalize,quantityWord} from './parse.mjs';
 const whatsappText=value=>value.normalize('NFC').replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g,'').replace(/[\u00a0\u202f]/g,' ');
 const whatsappKey=value=>whatsappText(value).toLocaleLowerCase('en-IN').replace(/\s+/g,' ').trim();
 const whatsappWords=(english,hinglish,hindi,lang)=>lang==='Hindi'?hindi:lang==='Hinglish'?hinglish:english;
+const groupMessagePrefix=/^(?:sab(?:hi)?\s*ko\s+(?:msg|message)\s+bhej\s+(?:do|dijiye)|सब(?:ही)?को\s+(?:मैसेज|मेसेज|संदेश)\s+भेज\s+(?:दो|दीजिए))(?=[\s,.!?।:]|$)[\s,.!?।:]*/iu;
 
 export function whatsappIntent(raw) {
   const words=whatsappKey(raw);
   const reminder=/\b(remind(?:er|ers)?|outstanding|unpaid|baki|baaki|pending payment)\b|रिमाइंडर|बकाया|याद दिला/.test(words);
   if(reminder&&(/\b(payment|payments|bill|unpaid|paise|outstanding|baki|baaki)\b|भुगतान|पैसे|बकाया/.test(words)))return {kind:'reminders'};
+  const groupMessage=groupMessagePrefix.test(words);
   const channel=/\bwhats\s*app\b|व्हाट्सऐप|व्हाट्सएप|वॉट्सऐप/u;
-  if(!channel.test(words)||!(/\b(group|broadcast|announcement|announce|sabko|everyone|send|bhej\w*|share)\b|ग्रुप|समूह|भेज|सबको|बताओ/.test(words)))return null;
+  if(!groupMessage&&(!channel.test(words)||!(/\b(group|broadcast|announcement|announce|sabko|everyone|send|bhej\w*|share)\b|ग्रुप|समूह|भेज|सबको|बताओ/.test(words))))return null;
   const content=whatsappText(raw).trim();
   const spokenBody=content.match(/(?:\b(?:ki|that)\b|(?:^|\s)कि)\s+(.+)/isu)?.[1];
-  const message=spokenBody??content
+  const message=(groupMessage?content.replace(groupMessagePrefix,'').replace(/^(?:ki|that|कि)\s+/iu,''):spokenBody??content
     .replace(/^.*?(?:\bbhej\s+(?:do|dijiye)|\bsend\b|भेज\s*(?:दो|दीजिए))\s*/iu,'')
     .replace(/^(?:a\s+)?whats\s*app\s+(?:group\s+)?/iu,'')
-    .replace(/^(?:(?:a\s+)?(?:group\s+)?(?:message|announcement|update)\s*[:–-]\s*|[:–-]\s*)/iu,'').trim();
+    .replace(/^(?:(?:a\s+)?(?:group\s+)?(?:message|announcement|update)\s*[:–-]\s*|[:–-]\s*)/iu,'')).trim();
   const subject=whatsappKey(message);
   const type=/\b(holiday|closed|chhutti|chutti|band)\b|छुट्टी|बंद/.test(subject)?'holiday':
     /\b(delay(?:ed)?|late|der|timing|reschedul\w*)\b|देरी|देर|समय बदले/.test(subject)?'timing':'menu';

@@ -426,6 +426,16 @@ main[data-tab="settings"] .settings-heading { display: grid; gap: 5px; }
 .preference-row { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; gap: 12px; }
 .preference-row > div { min-width: 0; }
 .preference-row .fine { margin-top: 4px; }
+.readback-picker { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 8px; margin-block: 14px; }
+.readback-picker select { text-overflow: ellipsis; }
+.readback-picker .btn { max-width: 9.5rem; min-height: 54px; padding-inline: 10px; }
+@media (max-width: 480px) {
+  .readback-picker { grid-template-columns: minmax(0, 1fr); }
+  .readback-picker .btn { justify-self: start; max-width: none; }
+}
+#voice-test-status:empty { display: none; }
+.button-row:has(.example-chip) { gap: 8px; margin-top: 12px; }
+.example-chip { justify-self: start; text-align: start; }
 .readback-switch { display: grid; justify-items: center; align-items: center; gap: 5px; min-width: 70px; min-height: 64px; padding: 8px; border-radius: 12px; color: var(--muted); background: transparent; font-size: 15px; font-weight: 750; }
 .switch-track { display: flex; align-items: center; padding: 3px; width: 47px; height: 26px; border-radius: 999px; border: 1px solid var(--control-line); background: var(--teal-tint); }
 .switch-track > span { width: 18px; height: 18px; border-radius: 50%; background: var(--muted); }
