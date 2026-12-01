@@ -16,6 +16,12 @@
   <a href="https://youtu.be/1iGTwtwqHT8"><img src="assets/readme/demo-preview.png" width="800" alt="Watch the Suvaak demo. A spoken request changes Rajesh Sharma’s daily lunch count from 4 to 2 and previews the impact on cooking, deliveries, and his bill before confirmation."></a>
 </p>
 
+<p align="center">
+  <a href="assets/readme/home.jpg"><img src="assets/readme/home.jpg" width="260" alt="Suvaak mobile Home showing lunch and dinner totals, orders that need attention, and the Speak to Suvaak button."></a>
+  <br>
+  <sub>Mobile Home with the sample kitchen</sub>
+</p>
+
 ## Try one order change
 
 Choose **Try sample kitchen** in the live app, tap the mic, and say this.
