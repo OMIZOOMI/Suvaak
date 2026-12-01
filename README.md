@@ -53,3 +53,20 @@ For optional Coarena interpretation in server mode, copy [`.env.example`](.env.e
 </details>
 
 <sub>Built for Scaler × Wispr Flow Build for Bharat · Livelihoods and small business</sub>
+
+## How Suvaak works
+
+```mermaid
+flowchart TD
+    A["Speak or type a kitchen request"] --> B["Interpret the request"]
+    B --> C{"Does Suvaak need more details?"}
+    C -->|Yes| D["Choose a customer or clarify the request"]
+    D --> B
+    C -->|No| E{"Does the request change kitchen records?"}
+    E -->|No| F["Show the answer, such as today's meal count"]
+    E -->|Yes| G["Preview the change and its impact"]
+    G --> H{"Vendor confirms?"}
+    H -->|Yes| I["Save the change in this browser"]
+    I --> J["Refresh affected cooking, deliveries, and bills"]
+    H -->|Cancel| K["Discard the proposed change"]
+```
